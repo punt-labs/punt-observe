@@ -48,10 +48,13 @@ def test_docs_workflow_runs_markdownlint_with_pr_only_cancel() -> None:
 
 def test_nightly_workflow_skips_only_on_last_success_and_alerts_biff() -> None:
     nightly = (WORKFLOWS_DIR / "nightly.yml").read_text()
-    assert "status=success" in nightly
+    assert "status=completed" in nightly
+    assert 'LAST_RUN_CONCLUSION" = "success"' in nightly
     assert "os: [ubuntu-latest, macos-latest]" in nightly
     assert "make coverage-ci" in nightly
-    assert "biff --user github-actions wall" in nightly
+    notify = nightly.split("\n  notify:\n", 1)[1]
+    assert "actions/checkout@" in notify
+    assert "biff --user github-actions wall" in notify
 
 
 def test_release_workflow_covers_both_oses_and_post_release_smoke() -> None:
