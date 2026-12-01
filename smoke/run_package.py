@@ -154,6 +154,12 @@ for key, value in report.items():
     for check in value if isinstance(value, list) else [value]:
         if not check["pass"]:
             sys.stderr.write(f"FAIL {key}: {check['failure']}\n")
+            execution = check.get("execution")
+            if isinstance(execution, dict):
+                sys.stderr.write(f"  exit={execution.get('exit')!r}\n")
+                stderr = execution.get("stderr")
+                if stderr:
+                    sys.stderr.write(f"  stderr={stderr}\n")
 sys.exit(
     int(
         not all(
