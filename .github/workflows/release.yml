@@ -239,3 +239,28 @@ jobs:
           "$RUNNER_TEMP/pypi-venv/bin/python" smoke/run_package.py \
             "$RUNNER_TEMP/pypi-results"
           echo "Published smoke passed: version=${VERSION} channel=pypi os=${RUNNER_OS_LABEL}"
+
+  notify-published-smoke-failure:
+    needs: [published-smoke]
+    if: >-
+      always() &&
+      (needs.published-smoke.result == 'failure' ||
+       needs.published-smoke.result == 'cancelled')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - name: Notify release owner via Biff
+        env:
+          BIFF_RELAY_URL: ${{ vars.BIFF_RELAY_URL }}
+          BIFF_RELAY_TOKEN: ${{ secrets.BIFF_RELAY_TOKEN }}
+          BIFF_RELAY_TLS_HANDSHAKE_FIRST: ${{ vars.BIFF_RELAY_TLS_HANDSHAKE_FIRST }}
+        run: >-
+          uvx --from punt-biff==1.19.0 biff --user github-actions wall
+          "Published PyPI smoke failed on punt-observe (${GITHUB_REF_NAME}, owner: jmf-pobox) — ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          --duration 24h

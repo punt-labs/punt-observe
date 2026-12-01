@@ -20,10 +20,11 @@ def test_all_workflow_actions_are_pinned_to_full_commit_shas() -> None:
 
 def test_ci_workflow_has_pr_only_cancel_and_fail_closed_gate() -> None:
     ci = (WORKFLOWS_DIR / "ci.yml").read_text()
-    assert (
-        "group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}"
-        in ci
+    expected_group = (
+        "group: ${{ github.workflow }}-"
+        "${{ github.event.pull_request.number || github.run_id }}"
     )
+    assert expected_group in ci
     assert "cancel-in-progress: ${{ github.event_name == 'pull_request' }}" in ci
     assert "fail-fast: false" in ci
     assert "os: [ubuntu-latest, macos-latest]" in ci
@@ -38,10 +39,11 @@ def test_ci_workflow_has_pr_only_cancel_and_fail_closed_gate() -> None:
 
 def test_docs_workflow_runs_markdownlint_with_pr_only_cancel() -> None:
     docs = (WORKFLOWS_DIR / "docs.yml").read_text()
-    assert (
-        "group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}"
-        in docs
+    expected_group = (
+        "group: ${{ github.workflow }}-"
+        "${{ github.event.pull_request.number || github.run_id }}"
     )
+    assert expected_group in docs
     assert "cancel-in-progress: ${{ github.event_name == 'pull_request' }}" in docs
     assert "DavidAnson/markdownlint-cli2-action@" in docs
 
@@ -61,8 +63,14 @@ def test_release_workflow_covers_both_oses_and_post_release_smoke() -> None:
     release = (WORKFLOWS_DIR / "release.yml").read_text()
     smoke = release.split("\n  smoke:\n", 1)[1].split("\n  testpypi:\n", 1)[0]
     assert "os: [ubuntu-latest, macos-latest]" in smoke
-    published = release.split("\n  published-smoke:\n", 1)[1]
+    published = release.split("\n  published-smoke:\n", 1)[1].split(
+        "\n  notify-published-smoke-failure:\n", 1
+    )[0]
     assert "needs: pypi" in published
     assert "os: [ubuntu-latest, macos-latest]" in published
     assert "smoke/verify_release.py" in published
     assert "smoke/run_package.py" in published
+    notify = release.split("\n  notify-published-smoke-failure:\n", 1)[1]
+    assert "needs: [published-smoke]" in notify
+    assert "actions/checkout@" in notify
+    assert "biff --user github-actions wall" in notify
