@@ -13,7 +13,7 @@ dependencies = ["opentelemetry-api>=1.39,<2", "opentelemetry-sdk>=1.39,<2"]
 otlp = ["opentelemetry-exporter-otlp-proto-http>=1.39,<2"]
 
 [dependency-groups]
-dev = ["pytest>=8,<10", "hypothesis>=6,<7", "ruff>=0.11", "mypy>=1.15", "pyright>=1.1"]
+dev = ["pytest>=8,<10", "pytest-cov>=6,<8", "hypothesis>=6,<7", "ruff>=0.11", "mypy>=1.15", "pyright>=1.1"]
 
 [build-system]
 requires = ["uv_build>=0.9.14,<0.14"]
@@ -43,3 +43,16 @@ include = ["src", "tests"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.coverage.run]
+source = ["punt_observe"]
+branch = true
+patch = ["subprocess"]
+
+[tool.coverage.report]
+exclude_lines = [
+    "pragma: no cover",
+    "if TYPE_CHECKING:",
+    "raise NotImplementedError",
+]
+precision = 2

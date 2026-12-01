@@ -14,7 +14,9 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13"
@@ -34,6 +36,8 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13"
@@ -52,13 +56,19 @@ jobs:
 
   smoke:
     needs: check-tag
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13"
@@ -97,7 +107,9 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13"
@@ -161,3 +173,94 @@ jobs:
           name: dist
           path: dist/
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+
+  published-smoke:
+    needs: pypi
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist/
+      - name: Verify published PyPI artifact identity
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          WHEEL="$(python -c 'from pathlib import Path; from smoke.gates import built_wheel; print(built_wheel(Path("dist")).resolve())')"
+          for attempt in $(seq 1 5); do
+            echo "Attempt $attempt/5: verifying punt-observe==$VERSION from PyPI..."
+            if python smoke/verify_release.py "$WHEEL" "$VERSION" \
+              "$RUNNER_TEMP/pypi-download" pypi; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 5 ]; then sleep 15; fi
+          done
+          echo "::error::Failed to verify punt-observe==$VERSION from PyPI after 5 attempts"
+          exit 1
+      - name: Install verified PyPI wheel and smoke test
+        env:
+          RUNNER_OS_LABEL: ${{ matrix.os }}
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          uv venv "$RUNNER_TEMP/pypi-venv"
+          python - <<'PY'
+          import os
+          import subprocess
+          import tomllib
+          from pathlib import Path
+
+          venv = str(Path(os.environ["RUNNER_TEMP"]) / "pypi-venv")
+          project = tomllib.loads(Path("pyproject.toml").read_text())["project"]
+          dependencies = project["dependencies"] + project["optional-dependencies"]["otlp"]
+          subprocess.run(
+              ["uv", "pip", "install", "--python", venv,
+               "--index-url", "https://pypi.org/simple/", *dependencies],
+              check=True,
+          )
+          PY
+          WHEEL="$(python -c 'import os; from pathlib import Path; from smoke.gates import built_wheel; print(built_wheel(Path(os.environ["RUNNER_TEMP"]) / "pypi-download").resolve())')"
+          uv pip install --python "$RUNNER_TEMP/pypi-venv" \
+            --no-deps --reinstall --no-cache "$WHEEL"
+          "$RUNNER_TEMP/pypi-venv/bin/python" -c \
+            'import importlib.metadata, os; assert importlib.metadata.version("punt-observe") == os.environ["GITHUB_REF_NAME"][1:]'
+          "$RUNNER_TEMP/pypi-venv/bin/python" smoke/run_package.py \
+            "$RUNNER_TEMP/pypi-results"
+          echo "Published smoke passed: version=${VERSION} channel=pypi os=${RUNNER_OS_LABEL}"
+
+  notify-published-smoke-failure:
+    needs: [published-smoke]
+    if: >-
+      always() &&
+      (needs.published-smoke.result == 'failure' ||
+       needs.published-smoke.result == 'cancelled')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - name: Notify release owner via Biff
+        env:
+          BIFF_RELAY_URL: ${{ vars.BIFF_RELAY_URL }}
+          BIFF_RELAY_TOKEN: ${{ secrets.BIFF_RELAY_TOKEN }}
+          BIFF_RELAY_TLS_HANDSHAKE_FIRST: ${{ vars.BIFF_RELAY_TLS_HANDSHAKE_FIRST }}
+        run: >-
+          uvx --from punt-biff==1.19.0 biff --user github-actions wall
+          "Published PyPI smoke failed on punt-observe (${GITHUB_REF_NAME}, owner: jmf-pobox) — ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          --duration 24h

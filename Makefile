@@ -1,4 +1,4 @@
-.PHONY: help test lint type check format build smoke clean
+.PHONY: help test coverage coverage-ci lint type docs check format build smoke clean
 
 SMOKE_VENV ?= /tmp/smoke
 SMOKE_OUTPUT ?= $(HOME)/work/telemetry-smoke/package-results
@@ -10,6 +10,12 @@ help: ## Show available targets
 test: ## Run tests
 	uv run pytest
 
+coverage: ## Run tests with line and branch coverage
+	uv run pytest --cov=punt_observe --cov-branch --cov-report=term-missing
+
+coverage-ci: ## Run tests with line and branch coverage (terminal + XML)
+	uv run pytest --cov=punt_observe --cov-branch --cov-report=term-missing --cov-report=xml:coverage.xml
+
 lint: ## Check lint and formatting
 	uv run ruff check .
 	uv run ruff check src/ --select D,D401 --ignore D105,D107,D417
@@ -18,6 +24,13 @@ lint: ## Check lint and formatting
 type: ## Run strict type checkers
 	uv run mypy src/ tests/
 	uv run pyright
+
+docs: ## Lint Markdown documentation (requires markdownlint-cli2 or npx)
+	@if command -v markdownlint-cli2 >/dev/null 2>&1; then \
+		markdownlint-cli2 "**/*.md"; \
+	else \
+		npx --yes markdownlint-cli2 "**/*.md"; \
+	fi
 
 check: lint type test ## Run all quality gates
 

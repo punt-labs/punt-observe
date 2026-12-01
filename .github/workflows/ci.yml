@@ -1,26 +1,44 @@
 name: CI
+
 on:
   push:
-    branches: [main, feat/initial-package]
+    branches: [main]
   pull_request:
     branches: [main]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
+
 jobs:
   check:
     strategy:
+      fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
-          python-version: '3.13'
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          python-version: "3.13"
+          enable-cache: true
       - run: uv sync --frozen
-      - run: make lint type test
-      - run: uv build
+      - run: make check
+      - run: make build
+      - name: Smoke test installed PR wheel
+        run: |
+          WHEEL="$(uv run python -c 'from pathlib import Path; from smoke.gates import built_wheel; print(built_wheel(Path("dist")).resolve())')"
+          make smoke SMOKE_WHEEL="$WHEEL" \
+            SMOKE_VENV="$RUNNER_TEMP/smoke-venv" \
+            SMOKE_OUTPUT="$RUNNER_TEMP/smoke-results"
+
   gitleaks:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -28,8 +46,27 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
       - uses: actions/setup-go@44694675825211faa026b3c33043df3e48a5fa00 # v6.0.0
         with:
-          go-version: '1.25.4'
-      - run: go install github.com/zricethezav/gitleaks/v8@v$(cat .gitleaks-version)
+          go-version: "1.25.4"
+          cache: false
+      - run: go install "github.com/zricethezav/gitleaks/v8@v$(cat .gitleaks-version)"
       - run: gitleaks git --redact --config .gitleaks.toml
+
+  ci-gate:
+    name: CI Gate
+    needs: [check, gitleaks]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require all CI legs to succeed
+        env:
+          CHECK_RESULT: ${{ needs.check.result }}
+          GITLEAKS_RESULT: ${{ needs.gitleaks.result }}
+        run: |
+          if [ "$CHECK_RESULT" != "success" ] || [ "$GITLEAKS_RESULT" != "success" ]; then
+            echo "::error::Required CI leg did not succeed (check=${CHECK_RESULT}, gitleaks=${GITLEAKS_RESULT})"
+            exit 1
+          fi

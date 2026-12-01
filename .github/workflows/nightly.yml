@@ -1,0 +1,106 @@
+name: Nightly
+
+on:
+  schedule:
+    - cron: "17 8 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check-changes:
+    if: github.repository == 'punt-labs/punt-observe' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      should_run: ${{ steps.decide.outputs.should_run }}
+    steps:
+      - name: Check whether main changed since last successful Nightly
+        id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          REPO: ${{ github.repository }}
+          CURRENT_SHA: ${{ github.sha }}
+        run: |
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            echo "Manual dispatch: running Nightly."
+            echo "should_run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          read -r LAST_RUN_CONCLUSION LAST_RUN_SHA <<< "$(gh api "repos/${REPO}/actions/workflows/nightly.yml/runs?branch=main&status=completed&per_page=1" --jq '[.workflow_runs[0].conclusion // "", .workflow_runs[0].head_sha // ""] | @tsv')"
+          echo "Current main SHA: ${CURRENT_SHA}"
+          echo "Last completed Nightly: sha=${LAST_RUN_SHA:-none} conclusion=${LAST_RUN_CONCLUSION:-none}"
+          if [ "$LAST_RUN_CONCLUSION" = "success" ] && [ -n "$LAST_RUN_SHA" ] && [ "$LAST_RUN_SHA" = "$CURRENT_SHA" ]; then
+            echo "main is unchanged since last successful Nightly; skipping."
+            echo "should_run=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "should_run=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  nightly:
+    needs: check-changes
+    if: >-
+      github.repository == 'punt-labs/punt-observe' &&
+      github.ref == 'refs/heads/main' &&
+      needs.check-changes.outputs.should_run == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          python-version: "3.13"
+          enable-cache: true
+      - run: uv sync --frozen
+      - run: make lint type
+      - run: make coverage-ci
+      - run: make build
+      - name: Smoke test installed wheel
+        run: |
+          WHEEL="$(uv run python -c 'from pathlib import Path; from smoke.gates import built_wheel; print(built_wheel(Path("dist")).resolve())')"
+          make smoke SMOKE_WHEEL="$WHEEL" \
+            SMOKE_VENV="$RUNNER_TEMP/smoke-venv" \
+            SMOKE_OUTPUT="$RUNNER_TEMP/smoke-results"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-${{ matrix.os }}-${{ github.sha }}
+          path: coverage.xml
+          retention-days: 30
+
+  notify:
+    needs: [check-changes, nightly]
+    if: >-
+      always() &&
+      github.repository == 'punt-labs/punt-observe' &&
+      github.ref == 'refs/heads/main' &&
+      (needs.check-changes.result == 'failure' ||
+       needs.check-changes.result == 'cancelled' ||
+       needs.nightly.result == 'failure' ||
+       needs.nightly.result == 'cancelled')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - name: Notify the Biff team
+        env:
+          BIFF_RELAY_URL: ${{ vars.BIFF_RELAY_URL }}
+          BIFF_RELAY_TOKEN: ${{ secrets.BIFF_RELAY_TOKEN }}
+          BIFF_RELAY_TLS_HANDSHAKE_FIRST: ${{ vars.BIFF_RELAY_TLS_HANDSHAKE_FIRST }}
+        run: >-
+          uvx --from punt-biff==1.19.0 biff --user github-actions wall
+          "Nightly failed on punt-observe (owner: jmf-pobox) — ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          --duration 24h
