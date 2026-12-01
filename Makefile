@@ -25,8 +25,12 @@ type: ## Run strict type checkers
 	uv run mypy src/ tests/
 	uv run pyright
 
-docs: ## Lint Markdown documentation
-	markdownlint-cli2 "**/*.md"
+docs: ## Lint Markdown documentation (requires markdownlint-cli2 or npx)
+	@if command -v markdownlint-cli2 >/dev/null 2>&1; then \
+		markdownlint-cli2 "**/*.md"; \
+	else \
+		npx --yes markdownlint-cli2 "**/*.md"; \
+	fi
 
 check: lint type test ## Run all quality gates
 

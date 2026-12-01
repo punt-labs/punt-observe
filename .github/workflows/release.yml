@@ -210,15 +210,30 @@ jobs:
           done
           echo "::error::Failed to verify punt-observe==$VERSION from PyPI after 5 attempts"
           exit 1
-      - name: Install from PyPI and smoke test
+      - name: Install verified PyPI wheel and smoke test
         env:
           RUNNER_OS_LABEL: ${{ matrix.os }}
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
           uv venv "$RUNNER_TEMP/pypi-venv"
+          python - <<'PY'
+          import os
+          import subprocess
+          import tomllib
+          from pathlib import Path
+
+          venv = str(Path(os.environ["RUNNER_TEMP"]) / "pypi-venv")
+          project = tomllib.loads(Path("pyproject.toml").read_text())["project"]
+          dependencies = project["dependencies"] + project["optional-dependencies"]["otlp"]
+          subprocess.run(
+              ["uv", "pip", "install", "--python", venv,
+               "--index-url", "https://pypi.org/simple/", *dependencies],
+              check=True,
+          )
+          PY
+          WHEEL="$(python -c 'import os; from pathlib import Path; from smoke.gates import built_wheel; print(built_wheel(Path(os.environ["RUNNER_TEMP"]) / "pypi-download").resolve())')"
           uv pip install --python "$RUNNER_TEMP/pypi-venv" \
-            --no-cache --index-url https://pypi.org/simple/ \
-            "punt-observe[otlp]==${VERSION}"
+            --no-deps --reinstall --no-cache "$WHEEL"
           "$RUNNER_TEMP/pypi-venv/bin/python" -c \
             'import importlib.metadata, os; assert importlib.metadata.version("punt-observe") == os.environ["GITHUB_REF_NAME"][1:]'
           "$RUNNER_TEMP/pypi-venv/bin/python" smoke/run_package.py \

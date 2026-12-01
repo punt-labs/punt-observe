@@ -18,7 +18,7 @@ applies here, plus active deviations.
 
 | Tier | Workflow / command | Runner | Budget | Blocking behavior |
 | --- | --- | --- | --- | --- |
-| Local quality gate | `make check`, `make build`, `make docs` | Local | <3 min | Run before every commit and PR |
+| Local quality gate | `make check`, `make build`, `make docs` (requires `markdownlint-cli2` or `npx`) | Local | <3 min | Run before every commit and PR |
 | PR | `ci.yml` (`check` on Linux + macOS, `gitleaks`, fail-closed `CI Gate`) and `docs.yml` (`docs`) | `ubuntu-latest`, `macos-latest` | Target <5 min, max 10 min wall clock (`check` timeout 10 min; `gitleaks`, `docs`, `CI Gate` 5 min) | `CI Gate` and `docs` block merge |
 | Merge to main | Same `ci.yml` and `docs.yml` workflows (never cancelled on `main`) | `ubuntu-latest`, `macos-latest` | Same as PR | Red `main` is repaired or reverted before unrelated merges (CI-11) |
 | Nightly | `nightly.yml` (daily `17 8 * * *` UTC + `workflow_dispatch`); skips matrix when `main` matches the last successful Nightly SHA | `ubuntu-latest`, `macos-latest` | 30 min job timeout (<1 h wall clock) | Biff alert to `jmf-pobox` on failure; not a PR check |
@@ -54,9 +54,10 @@ The `main` branch protection ruleset requires two checks with no path filters:
 
 `make coverage` and `make coverage-ci` measure line and branch coverage of
 `punt_observe` (`[tool.coverage.run]` with `branch = true` and
-`patch = ["subprocess"]`) over the credential-free `pytest` suite. `smoke/` is
-not instrumented. `nightly.yml` uploads `coverage-<os>-<sha>` (`coverage.xml`)
-for 30 days.
+`patch = ["subprocess"]`) over the credential-free `pytest` suite. `smoke/` and
+subprocesses launched from isolated clean venvs without `coverage` installed
+are not instrumented and are excluded from the report. `nightly.yml` uploads
+`coverage-<os>-<sha>` (`coverage.xml`) for 30 days.
 
 ## Release provenance target
 
