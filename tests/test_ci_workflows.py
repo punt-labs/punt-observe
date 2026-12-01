@@ -20,6 +20,10 @@ def test_all_workflow_actions_are_pinned_to_full_commit_shas() -> None:
 
 def test_ci_workflow_has_pr_only_cancel_and_fail_closed_gate() -> None:
     ci = (WORKFLOWS_DIR / "ci.yml").read_text()
+    assert (
+        "group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}"
+        in ci
+    )
     assert "cancel-in-progress: ${{ github.event_name == 'pull_request' }}" in ci
     assert "fail-fast: false" in ci
     assert "os: [ubuntu-latest, macos-latest]" in ci
@@ -34,6 +38,10 @@ def test_ci_workflow_has_pr_only_cancel_and_fail_closed_gate() -> None:
 
 def test_docs_workflow_runs_markdownlint_with_pr_only_cancel() -> None:
     docs = (WORKFLOWS_DIR / "docs.yml").read_text()
+    assert (
+        "group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}"
+        in docs
+    )
     assert "cancel-in-progress: ${{ github.event_name == 'pull_request' }}" in docs
     assert "DavidAnson/markdownlint-cli2-action@" in docs
 
