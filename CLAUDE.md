@@ -5,8 +5,11 @@ POSIX only (Linux and macOS). Follow punt-kit standards.
 
 ## Quality gate
 
-Run `make check` (lint, strict mypy + pyright, tests). `make build` also validates
-wheel and sdist. Use `uv`, the committed lockfile and `src/` layout.
+Run `make check` (lint, strict mypy + pyright, tests). `make build` validates
+wheel and sdist, `make smoke` verifies an installed wheel, `make coverage`
+reports line and branch coverage, and `make docs` runs markdownlint. Use `uv`,
+the committed lockfile and `src/` layout. See [TESTING.md](TESTING.md) for CI
+tiers, budgets, required checks, and SLSA Build L2 release provenance.
 
 ## Architecture
 

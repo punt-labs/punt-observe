@@ -32,20 +32,46 @@ def test_install_verification_cannot_fall_back_to_pypi() -> None:
 
 
 @pytest.mark.parametrize(
+    ("index", "label", "meta_host", "file_host", "wrong_host"),
+    [
+        (
+            "testpypi",
+            "TestPyPI",
+            "https://test.pypi.org",
+            "test-files.pythonhosted.org",
+            "files.pythonhosted.org",
+        ),
+        (
+            "pypi",
+            "PyPI",
+            "https://pypi.org",
+            "files.pythonhosted.org",
+            "test-files.pythonhosted.org",
+        ),
+    ],
+)
+@pytest.mark.parametrize(
     "failure",
     [None, "missing", "duplicate", "advertised_hash", "body_hash", "host", "scheme"],
 )
-def test_testpypi_download_must_match_build_artifact(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure: str | None
+def test_registry_download_must_match_build_artifact(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    index: str,
+    label: str,
+    meta_host: str,
+    file_host: str,
+    wrong_host: str,
+    failure: str | None,
 ) -> None:
     body = b"release wheel bytes"
     built = tmp_path / "punt_observe-0.1.0-py3-none-any.whl"
     built.write_bytes(body)
-    url = "https://test-files.pythonhosted.org/packages/release.whl"
+    url = f"https://{file_host}/packages/release.whl"
     if failure == "host":
-        url = "https://files.pythonhosted.org/packages/release.whl"
+        url = f"https://{wrong_host}/packages/release.whl"
     elif failure == "scheme":
-        url = "http://test-files.pythonhosted.org/packages/release.whl"
+        url = f"http://{file_host}/packages/release.whl"
     file: dict[str, Any] = {
         "filename": built.name,
         "url": url,
@@ -61,25 +87,34 @@ def test_testpypi_download_must_match_build_artifact(
     def fetch(url: str, *, timeout: int) -> io.BytesIO:
         assert timeout == 30
         requested.append(url)
-        if url.startswith("https://test.pypi.org/"):
+        if url.startswith(f"{meta_host}/"):
             return io.BytesIO(json.dumps({"urls": files}).encode())
         return io.BytesIO(b"wrong wheel" if failure == "body_hash" else body)
 
     monkeypatch.setattr(verify_release, "urlopen", fetch)
     destination = tmp_path / "download"
     if failure:
-        with pytest.raises(ValueError, match="TestPyPI:"):
-            verify_release.download_release(built, "0.1.0", destination)
+        with pytest.raises(ValueError, match=f"{label}:"):
+            verify_release.download_release(built, "0.1.0", destination, index=index)
         assert not destination.exists()
         assert len(requested) == (2 if failure == "body_hash" else 1)
     else:
-        path = verify_release.download_release(built, "0.1.0", destination)
+        path = verify_release.download_release(built, "0.1.0", destination, index=index)
         assert path.name == built.name
         assert path.read_bytes() == body
         assert requested == [
-            "https://test.pypi.org/pypi/punt-observe/0.1.0/json",
+            f"{meta_host}/pypi/punt-observe/0.1.0/json",
             url,
         ]
+
+
+def test_unknown_index_is_rejected(tmp_path: Path) -> None:
+    built = tmp_path / "release.whl"
+    built.write_bytes(b"wheel")
+    with pytest.raises(ValueError, match="Unknown index"):
+        verify_release.download_release(
+            built, "0.1.0", tmp_path / "download", index="custom"
+        )
 
 
 def test_testpypi_transport_failure_does_not_install_or_write(

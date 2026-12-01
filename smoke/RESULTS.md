@@ -148,7 +148,7 @@ had one `meta` resource row. Standalone events occupy `spans`, not
 | --- | --- | --- | --- |
 | punt-kit | PASS | `punt version`: `(1,0,0)`; concurrent `(6,0,0)` | No MCP server in this tool |
 | z-spec | PASS | `z-spec disable`: `(1,0,0)`; concurrent `(6,0,0)` | `check(file=probe)`: typed failed/spec-not-found event; `(2,0,0)` includes setup enable event |
-| lux | FAIL short-stop flush; PASS periodic export/privacy | `lux scene show`: baseline plus six concurrent renders exit 0; quick-stop db has `(0,0,0)`; periodic control stores 1 histogram containing all 8 renders including HTTP MCP |
+| lux | FAIL short-stop flush; PASS periodic export/privacy | `lux scene show`: baseline plus six concurrent renders exit 0; quick-stop db has `(0,0,0)`; periodic control stores 1 histogram containing all 8 renders | HTTP MCP included in periodic control (all 8 renders) |
 | biff | PASS telemetry; state-mode note below | `biff version`: `(1,0,0)`; concurrent `(6,0,0)` | `finger(user=probe)`: ok typed span; `(2,0,0)` includes setup enable event |
 | quarry | PASS telemetry; state-mode note below | Real `quarryd` + `quarry find`: one baseline plus six concurrent searches, all exit 0; with MCP totals `(8,0,0)` | Real stdio `find(query=probe)` reaches daemon; typed search span, surface=mcp |
 | vox | PASS | `vox version`: `(1,0,0)`; concurrent `(6,0,0)` | `speak(mode=probe)`: typed error span; `(2,0,0)` includes CLI mcp span |

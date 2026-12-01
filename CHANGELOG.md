@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- Adopt the Punt Labs CI standard: add PR-only concurrency cancellation,
+  installed-wheel PR smoke, fail-closed `CI Gate` aggregate, `docs.yml`
+  markdownlint workflow, daily `nightly.yml` with unchanged-main skip and
+  coverage/Biff alerts, multi-OS candidate and post-release PyPI smoke in
+  `release.yml`, and `TESTING.md` documenting budgets and SLSA Build L2 target.
 - Record configured process roles in durable logs and enforce the full 64 KiB
   record limit on direct appends, including the newline.
 - Reject unsafe backup files at startup without blocking; report rotation
