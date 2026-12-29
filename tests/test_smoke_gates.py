@@ -228,6 +228,7 @@ def test_package_concurrency_gate(failure: str) -> None:
 def otlp_data() -> Observation:
     return {
         "db_exists": False,
+        "refused": [],
         "requests": [
             {
                 "path": "/v1/traces",
@@ -281,6 +282,8 @@ def otlp_data() -> Observation:
         "compression",
         "database",
         "endpoint",
+        "refused",
+        "unreported",
         "empty",
     ],
 )
@@ -304,6 +307,10 @@ def test_otlp_checks_decoded_signals(failure: str) -> None:
         data["db_exists"] = True
     elif failure == "endpoint":
         trace["path"] = "/wrong"
+    elif failure == "refused":
+        data["refused"] = ["/v1/logs"]
+    elif failure == "unreported":
+        del data["refused"]
     else:
         metric["size"] = 0
     with pytest.raises(gates.GateFailure):
@@ -693,6 +700,60 @@ def test_installer_uses_only_explicit_release_wheel(tmp_path: Path, kind: str) -
         assert result.returncode != 0
         assert "install: expected an existing wheel file" in result.stderr
         assert not commands.exists()
+
+
+def recording_uv(directory: Path) -> Path:
+    (directory / "uv").write_text(
+        f"#!{sys.executable}\n"
+        "import json, os, sys\n"
+        "from pathlib import Path\n"
+        'with Path(os.environ["COMMANDS"]).open("a") as out:\n'
+        '    out.write(json.dumps(sys.argv[1:]) + "\\n")\n'
+    )
+    (directory / "uv").chmod(0o700)
+    return directory / "commands.jsonl"
+
+
+def run_installer(directory: Path, *arguments: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, str(SCRIPTS / "install_wheel.py"), *arguments],
+        cwd=directory,
+        env=os.environ
+        | {
+            "PATH": str(directory) + os.pathsep + os.environ["PATH"],
+            "COMMANDS": str(directory / "commands.jsonl"),
+        },
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+
+
+def test_installer_never_passes_a_wheel_name_uv_could_read_as_an_option(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "--index-url=https:evil.whl").touch()
+    commands = recording_uv(tmp_path)
+    result = run_installer(tmp_path, "isolated-venv", "--index-url=https:evil.whl")
+    assert result.returncode == 0, result.stderr
+    [install] = [json.loads(line) for line in commands.read_text().splitlines()]
+    assert install[-1] == str(tmp_path / "--index-url=https:evil.whl")
+    assert [argument for argument in install if argument.startswith("-")] == [
+        "--no-build",
+        "--reinstall",
+        "--python",
+    ]
+
+
+def test_installer_refuses_an_environment_uv_could_read_as_an_option(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "artifact.whl").touch()
+    commands = recording_uv(tmp_path)
+    result = run_installer(tmp_path, "--system", "artifact.whl")
+    assert result.returncode != 0
+    assert "install: expected a virtual environment path" in result.stderr
+    assert not commands.exists()
 
 
 def test_provenance_creates_fresh_parent(tmp_path: Path) -> None:
