@@ -768,10 +768,13 @@ def test_installer_refuses_unexpected_characters_in_the_environment(
     assert not commands.exists()
 
 
+@pytest.mark.parametrize(
+    "name", ["Tom's R&D #2 (old) 100%", "Projects [old] {2}", "Cafe\u0301"]
+)
 def test_installer_accepts_ordinary_punctuation_in_folder_names(
-    tmp_path: Path,
+    tmp_path: Path, name: str
 ) -> None:
-    folder = tmp_path / "Tom's R&D #2 (old) 100%"
+    folder = tmp_path / name
     folder.mkdir()
     (folder / "artifact.whl").touch()
     commands = recording_uv(tmp_path)

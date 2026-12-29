@@ -11,7 +11,7 @@ from pathlib import Path
 from gates import built_wheel, require
 
 # A path uv cannot read as an option: no leading dash, only ordinary characters.
-SAFE_PATH = r"(?!-)[\w./ +=:~@!,()'&#%-]+"
+SAFE_PATH = r"(?!-)[\w\u0300-\u036f./ +=:~@!,()\[\]{}'&#%-]+"
 
 
 def install(venv: str, wheel: Path | None = None) -> None:
