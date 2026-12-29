@@ -17,7 +17,16 @@ def install(venv: str, wheel: Path | None = None) -> None:
             "install: expected an existing wheel file",
         )
         subprocess.run(
-            ["uv", "pip", "install", "--reinstall", "--python", venv, str(wheel)],
+            [
+                "uv",
+                "pip",
+                "install",
+                "--no-build",
+                "--reinstall",
+                "--python",
+                venv,
+                str(wheel),
+            ],
             check=True,
         )
         return

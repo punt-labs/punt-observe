@@ -679,7 +679,15 @@ def test_installer_uses_only_explicit_release_wheel(tmp_path: Path, kind: str) -
     if kind == "wheel":
         assert result.returncode == 0, result.stderr
         assert [json.loads(line) for line in commands.read_text().splitlines()] == [
-            ["pip", "install", "--reinstall", "--python", "isolated-venv", str(wheel)]
+            [
+                "pip",
+                "install",
+                "--no-build",
+                "--reinstall",
+                "--python",
+                "isolated-venv",
+                str(wheel),
+            ]
         ]
     else:
         assert result.returncode != 0
