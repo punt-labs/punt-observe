@@ -228,6 +228,7 @@ def test_package_concurrency_gate(failure: str) -> None:
 def otlp_data() -> Observation:
     return {
         "db_exists": False,
+        "refused": [],
         "requests": [
             {
                 "path": "/v1/traces",
@@ -281,6 +282,8 @@ def otlp_data() -> Observation:
         "compression",
         "database",
         "endpoint",
+        "refused",
+        "unreported",
         "empty",
     ],
 )
@@ -304,6 +307,10 @@ def test_otlp_checks_decoded_signals(failure: str) -> None:
         data["db_exists"] = True
     elif failure == "endpoint":
         trace["path"] = "/wrong"
+    elif failure == "refused":
+        data["refused"] = ["/v1/logs"]
+    elif failure == "unreported":
+        del data["refused"]
     else:
         metric["size"] = 0
     with pytest.raises(gates.GateFailure):

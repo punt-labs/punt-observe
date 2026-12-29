@@ -164,6 +164,7 @@ def otlp(execution: Observation) -> None:
         {r.get("path") for r in requests} == {"/v1/traces", "/v1/metrics"},
         "package/otlp: endpoints",
     )
+    require(data.get("refused") == [], "package/otlp: unexpected path")
     spans: set[str] = set()
     metrics: Observation = {}
     for request in requests:

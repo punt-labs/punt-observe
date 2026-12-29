@@ -23,6 +23,7 @@ from otlp_receiver import capture_handler
 from punt_observe.telemetry import TelemetryConfig, open_telemetry
 
 requests: list[dict[str, object]] = []
+refused: list[str] = []
 
 
 def record(path: str, body: bytes, headers: dict[str, str]) -> None:
@@ -51,7 +52,8 @@ class _LoopbackHTTPServer(ThreadingHTTPServer):
 
 
 server = _LoopbackHTTPServer(
-    ("127.0.0.1", 0), capture_handler(Path(os.environ["SMOKE_OUTPUT"]), record)
+    ("127.0.0.1", 0),
+    capture_handler(Path(os.environ["SMOKE_OUTPUT"]), record, refused),
 )
 worker = threading.Thread(target=server.serve_forever, daemon=True)
 worker.start()
@@ -79,6 +81,7 @@ sys.stdout.write(
     json.dumps(
         {
             "requests": requests,
+            "refused": refused,
             "db_exists": (Path.home() / ".punt-labs/smoketool/telemetry.db").exists(),
         }
     )
