@@ -16,8 +16,20 @@ def install(venv: str, wheel: Path | None = None) -> None:
             wheel.is_file() and wheel.suffix == ".whl",
             "install: expected an existing wheel file",
         )
+        require(
+            bool(venv) and not venv.startswith("-"),
+            "install: expected a virtual environment path",
+        )
         subprocess.run(
-            ["uv", "pip", "install", "--reinstall", "--python", venv, str(wheel)],
+            [
+                "uv",
+                "pip",
+                "install",
+                "--reinstall",
+                "--python",
+                venv,
+                str(wheel.absolute()),
+            ],
             check=True,
         )
         return

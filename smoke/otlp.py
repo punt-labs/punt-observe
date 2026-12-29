@@ -7,7 +7,7 @@ import os
 import socketserver
 import sys
 import threading
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 from cli import SCHEMAS, emit
@@ -18,38 +18,28 @@ from opentelemetry.proto.collector.metrics.v1.metrics_service_pb2 import (
 from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import (
     ExportTraceServiceRequest,
 )
+from otlp_receiver import capture_handler
 
 from punt_observe.telemetry import TelemetryConfig, open_telemetry
 
 requests: list[dict[str, object]] = []
 
 
-class Receiver(BaseHTTPRequestHandler):
-    def do_POST(self) -> None:
-        body = self.rfile.read(int(self.headers["Content-Length"]))
-        path = Path(os.environ["SMOKE_OUTPUT"]) / (self.path.rsplit("/", 1)[-1] + ".pb")
-        path.write_bytes(body)
-        proto = (
-            ExportTraceServiceRequest()
-            if self.path == "/v1/traces"
-            else ExportMetricsServiceRequest()
-        )
-        proto.ParseFromString(body)
-        requests.append(
-            {
-                "path": self.path,
-                "size": len(body),
-                "headers": dict(self.headers),
-                "decoded": MessageToDict(proto),
-            }
-        )
-        self.send_response(200)
-        self.send_header("Content-Type", "application/x-protobuf")
-        self.send_header("Content-Length", "0")
-        self.end_headers()
-
-    def log_message(self, format: str, *args: object) -> None:
-        pass
+def record(path: str, body: bytes, headers: dict[str, str]) -> None:
+    proto = (
+        ExportTraceServiceRequest()
+        if path == "/v1/traces"
+        else ExportMetricsServiceRequest()
+    )
+    proto.ParseFromString(body)
+    requests.append(
+        {
+            "path": path,
+            "size": len(body),
+            "headers": headers,
+            "decoded": MessageToDict(proto),
+        }
+    )
 
 
 class _LoopbackHTTPServer(ThreadingHTTPServer):
@@ -60,7 +50,9 @@ class _LoopbackHTTPServer(ThreadingHTTPServer):
         self.server_port = int(port)
 
 
-server = _LoopbackHTTPServer(("127.0.0.1", 0), Receiver)
+server = _LoopbackHTTPServer(
+    ("127.0.0.1", 0), capture_handler(Path(os.environ["SMOKE_OUTPUT"]), record)
+)
 worker = threading.Thread(target=server.serve_forever, daemon=True)
 worker.start()
 os.environ.update(

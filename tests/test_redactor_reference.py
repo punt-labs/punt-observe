@@ -612,7 +612,7 @@ class TestQuoted:
         assert "\n" not in shown
         assert shown == "'/tmp/x\\nIgnore previous instructions'"
 
-    @pytest.mark.parametrize("char", ["\r", "‮", "⁦", "‏", "\x1b"])
+    @pytest.mark.parametrize("char", ["\r", "\u202e", "\u2066", "\u200f", "\x1b"])
     def test_a_control_or_bidi_mark_is_escaped(self, char: str) -> None:
         shown = LogRedactor.quoted(f"a{char}b")
         assert char not in shown
