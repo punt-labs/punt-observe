@@ -26,3 +26,4 @@ Public API docstrings follow PEP 257 and Google style; module docstrings everywh
 ## Tracking
 
 Linear team **PL** is the tracker of record. Do not initialize a separate tracker.
+@.punt-labs/beadle/CLAUDE.md
