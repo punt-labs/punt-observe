@@ -768,6 +768,28 @@ def test_installer_refuses_unexpected_characters_in_the_environment(
     assert not commands.exists()
 
 
+def test_installer_accepts_ordinary_punctuation_in_folder_names(
+    tmp_path: Path,
+) -> None:
+    folder = tmp_path / "Tom's R&D #2 (old) 100%"
+    folder.mkdir()
+    (folder / "artifact.whl").touch()
+    commands = recording_uv(tmp_path)
+    result = run_installer(tmp_path, str(folder / "venv"), str(folder / "artifact.whl"))
+    assert result.returncode == 0, result.stderr
+    assert commands.exists()
+
+
+def test_installer_names_the_wheel_path_it_refuses(tmp_path: Path) -> None:
+    (tmp_path / "bad;name.whl").touch()
+    commands = recording_uv(tmp_path)
+    result = run_installer(tmp_path, "isolated-venv", "bad;name.whl")
+    assert result.returncode != 0
+    assert "install: unexpected character in wheel path" in result.stderr
+    assert "bad;name.whl" in result.stderr
+    assert not commands.exists()
+
+
 def test_provenance_creates_fresh_parent(tmp_path: Path) -> None:
     path = tmp_path / "fresh/tool-results/provenance.json"
     save(path, {"tool": "pin"})

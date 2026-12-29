@@ -11,7 +11,7 @@ from pathlib import Path
 from gates import built_wheel, require
 
 # A path uv cannot read as an option: no leading dash, only ordinary characters.
-SAFE_PATH = r"(?!-)[\w./ +=:~@!,-]+"
+SAFE_PATH = r"(?!-)[\w./ +=:~@!,()'&#%-]+"
 
 
 def install(venv: str, wheel: Path | None = None) -> None:
@@ -22,10 +22,13 @@ def install(venv: str, wheel: Path | None = None) -> None:
         )
         require(
             re.fullmatch(SAFE_PATH, venv),
-            "install: expected a virtual environment path",
+            f"install: expected a virtual environment path, got {venv!r}",
         )
         source = str(wheel.absolute())
-        require(re.fullmatch(SAFE_PATH, source), "install: unexpected wheel path")
+        require(
+            re.fullmatch(SAFE_PATH, source),
+            f"install: unexpected character in wheel path {source!r}",
+        )
         subprocess.run(
             [
                 "uv",
