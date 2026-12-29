@@ -25,6 +25,7 @@ def install(venv: str, wheel: Path | None = None) -> None:
                 "uv",
                 "pip",
                 "install",
+                "--no-build",
                 "--reinstall",
                 "--python",
                 venv,

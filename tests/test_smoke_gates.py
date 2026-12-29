@@ -686,7 +686,15 @@ def test_installer_uses_only_explicit_release_wheel(tmp_path: Path, kind: str) -
     if kind == "wheel":
         assert result.returncode == 0, result.stderr
         assert [json.loads(line) for line in commands.read_text().splitlines()] == [
-            ["pip", "install", "--reinstall", "--python", "isolated-venv", str(wheel)]
+            [
+                "pip",
+                "install",
+                "--no-build",
+                "--reinstall",
+                "--python",
+                "isolated-venv",
+                str(wheel),
+            ]
         ]
     else:
         assert result.returncode != 0
@@ -731,6 +739,7 @@ def test_installer_never_passes_a_wheel_name_uv_could_read_as_an_option(
     [install] = [json.loads(line) for line in commands.read_text().splitlines()]
     assert install[-1] == str(tmp_path / "--index-url=https:evil.whl")
     assert [argument for argument in install if argument.startswith("-")] == [
+        "--no-build",
         "--reinstall",
         "--python",
     ]

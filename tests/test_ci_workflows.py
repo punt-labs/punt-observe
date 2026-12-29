@@ -18,6 +18,88 @@ def test_all_workflow_actions_are_pinned_to_full_commit_shas() -> None:
             assert PINNED_USES_RE.search(line), f"Unpinned action in {workflow}: {line}"
 
 
+def _commands(name: str, pattern: str) -> list[str]:
+    text = (WORKFLOWS_DIR / name).read_text()
+    lines = [line.strip() for line in text.splitlines()]
+    return [
+        line for line in lines if not line.startswith("#") and re.search(pattern, line)
+    ]
+
+
+def test_project_commands_use_the_lockfile_and_build_no_third_party_source() -> None:
+    for name in ("ci.yml", "nightly.yml"):
+        commands = _commands(name, r"\buv (sync|run)\b")
+        assert len(commands) == 2, name
+        for command in commands:
+            assert "--frozen" in command.split(), f"{name}: {command}"
+            assert "--no-build" in command.split(), f"{name}: {command}"
+
+
+def test_make_targets_inherit_the_lockfile_and_no_build_settings() -> None:
+    ci = (WORKFLOWS_DIR / "ci.yml").read_text()
+    before_jobs = ci.split("\njobs:\n", 1)[0]
+    assert '\nenv:\n  UV_FROZEN: "1"\n  UV_NO_BUILD: "1"\n' in before_jobs
+    nightly = (WORKFLOWS_DIR / "nightly.yml").read_text()
+    job = nightly.split("\n  nightly:\n", 1)[1].split("\n  notify:\n", 1)[0]
+    assert '\n    env:\n      UV_FROZEN: "1"\n      UV_NO_BUILD: "1"\n' in job
+    # punt-biff needs one source build (nkeys), so the notify jobs stay outside.
+    assert "UV_NO_BUILD" not in nightly.split("\n  notify:\n", 1)[1]
+
+
+def test_tools_run_with_uvx_are_pinned_to_one_version() -> None:
+    sources = [
+        *sorted(WORKFLOWS_DIR.glob("*.yml")),
+        WORKFLOWS_DIR.parents[1] / "Makefile",
+    ]
+    found = 0
+    for source in sources:
+        for line in source.read_text().splitlines():
+            if re.search(r"\buvx\b", line):
+                found += 1
+                assert re.search(r"\b[a-z][a-z0-9-]*==\d+(\.\d+)+(?=\s|$)", line), (
+                    f"Unpinned tool in {source.name}: {line.strip()}"
+                )
+    assert found >= 4
+
+
+def test_twine_runs_without_building_third_party_source() -> None:
+    release = _commands("release.yml", r"\buvx\b.*\btwine\b")
+    assert release == ["- run: uvx --no-build twine==7.0.0 check dist/*"]
+    makefile = (WORKFLOWS_DIR.parents[1] / "Makefile").read_text()
+    assert "\tuvx --no-build twine==7.0.0 check dist/*\n" in makefile
+
+
+def test_every_pip_install_builds_no_third_party_source() -> None:
+    root = WORKFLOWS_DIR.parents[1]
+    sources = [*WORKFLOWS_DIR.glob("*.yml"), root / "Makefile"]
+    sources += (root / "smoke").glob("*.py")
+    shell = re.compile(r"^.*\buv pip install\b.*$", re.MULTILINE)
+    listed = re.compile(r'"uv",\s*"pip",\s*"install"[^\]]*\]')
+    found = 0
+    for source in sources:
+        text = re.sub(r"\\\n\s*", " ", source.read_text())
+        for command in shell.findall(re.sub(r"(?m)^\s*#.*$", "", text)):
+            found += 1
+            assert "--no-build" in command.split(), f"{source.name}: {command}"
+        for command in listed.findall(text):
+            found += 1
+            assert '"--no-build"' in command, f"{source.name}: {command}"
+    assert found == 6
+
+
+def test_release_smoke_job_uses_the_lockfile_and_builds_no_source() -> None:
+    release = (WORKFLOWS_DIR / "release.yml").read_text()
+    smoke = release.split("\n  smoke:\n", 1)[1].split("\n  testpypi:\n", 1)[0]
+    assert '\n    env:\n      UV_FROZEN: "1"\n      UV_NO_BUILD: "1"\n' in smoke
+
+
+def test_no_step_overrides_the_lockfile_and_no_build_settings() -> None:
+    for name, expected in (("ci.yml", 1), ("nightly.yml", 1), ("release.yml", 1)):
+        text = (WORKFLOWS_DIR / name).read_text()
+        for setting in ("UV_FROZEN", "UV_NO_BUILD"):
+            assert len(re.findall(rf"\b{setting}\b", text)) == expected, name
+
+
 def test_ci_workflow_has_pr_only_cancel_and_fail_closed_gate() -> None:
     ci = (WORKFLOWS_DIR / "ci.yml").read_text()
     expected_group = (
