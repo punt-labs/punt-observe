@@ -6,9 +6,9 @@ import json
 import sqlite3
 import threading
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 from opentelemetry.sdk.metrics.export import (
     MetricExporter,
@@ -50,6 +50,9 @@ class SQLiteStore:
         ValueError: Retention or an existing storage version is invalid.
     """
 
+    # Seconds to keep retrying while another process holds the store.
+    LOCK_DEADLINE: ClassVar[float] = 8.0
+
     def __init__(
         self, path: Path, retention_days: int, resource: dict[str, str | int]
     ) -> None:
@@ -66,24 +69,48 @@ class SQLiteStore:
             path, timeout=2, check_same_thread=False
         )
         try:
-            version = self._conn.execute("PRAGMA user_version").fetchone()[0]
-            if version not in (0, 1):
-                raise ValueError("unsupported store version")
-            self._conn.execute("PRAGMA busy_timeout=2000")
-            if version == 0:
-                self._conn.execute("PRAGMA auto_vacuum=INCREMENTAL")
-            self._conn.execute("PRAGMA journal_mode=WAL")
-            self._conn.executescript(_DDL)
-            self._conn.execute("PRAGMA user_version=1")
-            self._conn.execute(
-                "INSERT OR REPLACE INTO meta VALUES ('resource', ?)",
-                (json.dumps(resource, sort_keys=True),),
-            )
-            self._conn.commit()
-            self.prune()
+            self._when_unlocked(lambda: self._initialize(resource))
         except BaseException:
-            self._conn.close()
+            self._connection().close()
             raise
+
+    def _initialize(self, resource: dict[str, str | int]) -> None:
+        """Create or check the schema; safe to repeat after a lock error."""
+        connection = self._connection()
+        connection.execute("PRAGMA busy_timeout=2000")
+        version = connection.execute("PRAGMA user_version").fetchone()[0]
+        if version not in (0, 1):
+            raise ValueError("unsupported store version")
+        if version == 0:
+            connection.execute("PRAGMA auto_vacuum=INCREMENTAL")
+        connection.execute("PRAGMA journal_mode=WAL")
+        connection.executescript(_DDL)
+        connection.execute("PRAGMA user_version=1")
+        connection.execute(
+            "INSERT OR REPLACE INTO meta VALUES ('resource', ?)",
+            (json.dumps(resource, sort_keys=True),),
+        )
+        connection.commit()
+        self.prune()
+
+    def _when_unlocked(self, operation: Callable[[], None]) -> None:
+        """Run a repeatable operation, backing off while the store is locked.
+
+        SQLite reports some lock conflicts at once, without waiting for the
+        busy timeout, so one call is not enough when processes start together.
+        """
+        deadline = time.monotonic() + self.LOCK_DEADLINE
+        delay = 0.01
+        while True:
+            try:
+                return operation()
+            except sqlite3.OperationalError as error:
+                primary = error.sqlite_errorcode & 0xFF
+                locked = primary in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED)
+                if not locked or time.monotonic() >= deadline:
+                    raise
+            time.sleep(delay)
+            delay = min(delay * 2, 0.5)
 
     def _secure_sidecars(self) -> None:
         """Secure existing sidecars before SQLite acquires their POSIX locks."""
@@ -135,10 +162,7 @@ class SQLiteStore:
             with self._lock:
                 if self._closed:
                     return False
-                connection = self._connection()
-                with connection:
-                    for sql, rows in statements:
-                        connection.executemany(sql, rows)
+                self._when_unlocked(lambda: self._commit(statements))
         except Exception:
             warn("sqlite_export_failed")
             return False
@@ -148,6 +172,12 @@ class SQLiteStore:
         except Exception:
             warn("sqlite_prune_failed")
         return True
+
+    def _commit(self, statements: Sequence[tuple[str, list[tuple[Any, ...]]]]) -> None:
+        """Apply one batch in a transaction that rolls back whole on error."""
+        with self._connection() as connection:
+            for sql, rows in statements:
+                connection.executemany(sql, rows)
 
     def close(self) -> None:
         """Close the store once all private providers have stopped."""
