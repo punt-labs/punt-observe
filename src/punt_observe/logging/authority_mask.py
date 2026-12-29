@@ -168,7 +168,7 @@ class AuthorityMask:
         """
         lead = cls._GAP.match(line)
         start = lead.end() if lead else 0
-        text = cls._atom(line, start).group()
+        text = cls._atom_at(line, start).group()
         if "@" not in text:
             return 0, 0
         at = text.rindex("@")
@@ -190,7 +190,7 @@ class AuthorityMask:
         return bool(cls.HOST.fullmatch(text[:at])) and not ends_url
 
     @classmethod
-    def _atom(cls, line: str, pos: int) -> re.Match[str]:
+    def _atom_at(cls, line: str, pos: int) -> re.Match[str]:
         """Return the run of authority characters at *pos* (possibly empty)."""
         # The pattern can match the empty string, so finditer always yields at *pos*.
         return next(cls._ATOM.finditer(line, pos))
@@ -209,7 +209,7 @@ class AuthorityMask:
         pos, best = start, 0
         shaped = False
         while True:
-            atom = cls._atom(line, pos)
+            atom = cls._atom_at(line, pos)
             text = atom.group()
             if "@" in text:
                 found, ends = cls._after_at(text, line, pos, shaped=shaped)
@@ -227,7 +227,7 @@ class AuthorityMask:
                 return best, ""
             # Contract 4: no gap is crossed until the text is shaped, unless the next
             # run finishes a password that began as ``name:12``.
-            shaped = shaped or cls._splits_port(text, cls._atom(line, nxt).group())
+            shaped = shaped or cls._splits_port(text, cls._atom_at(line, nxt).group())
             if not shaped:
                 return best, ""
             pos = nxt
@@ -273,6 +273,6 @@ class AuthorityMask:
         after = gap.end() if gap else end
         if after >= len(line) or line[after] in "\r\n":
             return cls._EOL
-        if after == end or not cls._atom(line, after).group():
+        if after == end or not cls._atom_at(line, after).group():
             return cls._STOPPED
         return after

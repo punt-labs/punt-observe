@@ -158,7 +158,7 @@ class LogRedactor:
             text = AuthorityMask.mask(text)
         if "bearer" in text.lower():
             text = cls._mask_bearers(text)
-        return cls._TOKEN.sub(cls._token, text)
+        return cls._TOKEN.sub(cls._mask_token, text)
 
     @classmethod
     def _mask_bearers(cls, text: str) -> str:
@@ -206,7 +206,7 @@ class LogRedactor:
         return "\t" + escaped.replace("\n", "\n\t")
 
     @classmethod
-    def _token(cls, match: re.Match[str]) -> str:
+    def _mask_token(cls, match: re.Match[str]) -> str:
         """Return one whitespace-free token, masked or replaced when too long.
 
         Every pattern excludes whitespace, so working a token at a time finds what
