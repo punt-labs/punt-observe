@@ -225,12 +225,14 @@ def test_existing_salt_is_read_before_any_creation(tmp_path: Path) -> None:
 
 
 def test_salt_cache_avoids_repeated_reads_and_syncs() -> None:
-    hash_identifier("first")
+    first = hash_identifier("first")
+    second = hash_identifier("second")
+    assert first != second
     with (
         patch("punt_observe.telemetry.salt.os.read", wraps=os.read) as read,
         patch("punt_observe.telemetry.salt.os.fsync", wraps=os.fsync) as sync,
     ):
-        assert hash_identifier("second") == hash_identifier("second")
+        assert hash_identifier("second") == second
         assert read.call_count == 0
         assert sync.call_count == 0
 
