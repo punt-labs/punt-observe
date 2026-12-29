@@ -8,7 +8,7 @@ import threading
 import time
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 from opentelemetry.sdk.metrics.export import (
     MetricExporter,
@@ -50,6 +50,11 @@ class SQLiteStore:
         ValueError: Retention or an existing storage version is invalid.
     """
 
+    # Seconds that setup may spend waiting for other processes, retries included.
+    # Six processes starting together have needed over 3; giving up turns
+    # telemetry off for the whole process. Exports keep their 2 second wait.
+    SETUP_DEADLINE: ClassVar[float] = 8.0
+
     def __init__(
         self, path: Path, retention_days: int, resource: dict[str, str | int]
     ) -> None:
@@ -66,24 +71,51 @@ class SQLiteStore:
             path, timeout=2, check_same_thread=False
         )
         try:
-            version = self._conn.execute("PRAGMA user_version").fetchone()[0]
-            if version not in (0, 1):
-                raise ValueError("unsupported store version")
-            self._conn.execute("PRAGMA busy_timeout=2000")
-            if version == 0:
-                self._conn.execute("PRAGMA auto_vacuum=INCREMENTAL")
-            self._conn.execute("PRAGMA journal_mode=WAL")
-            self._conn.executescript(_DDL)
-            self._conn.execute("PRAGMA user_version=1")
-            self._conn.execute(
-                "INSERT OR REPLACE INTO meta VALUES ('resource', ?)",
-                (json.dumps(resource, sort_keys=True),),
-            )
-            self._conn.commit()
-            self.prune()
+            self._set_up(resource)
         except BaseException:
-            self._conn.close()
+            self._connection().close()
             raise
+
+    def _initialize(self, resource: dict[str, str | int]) -> None:
+        """Create or check the schema; safe to repeat after a lock error."""
+        connection = self._connection()
+        version = connection.execute("PRAGMA user_version").fetchone()[0]
+        if version not in (0, 1):
+            raise ValueError("unsupported store version")
+        if version == 0:
+            connection.execute("PRAGMA auto_vacuum=INCREMENTAL")
+        connection.execute("PRAGMA journal_mode=WAL")
+        connection.executescript(_DDL)
+        connection.execute("PRAGMA user_version=1")
+        connection.execute(
+            "INSERT OR REPLACE INTO meta VALUES ('resource', ?)",
+            (json.dumps(resource, sort_keys=True),),
+        )
+        connection.commit()
+        self.prune()
+
+    def _set_up(self, resource: dict[str, str | int]) -> None:
+        """Initialize the store, backing off while another process holds it.
+
+        SQLite refuses the switch to WAL at once, without waiting for the busy
+        timeout, so one attempt is not enough when processes start together.
+        """
+        connection = self._connection()
+        deadline = time.monotonic() + self.SETUP_DEADLINE
+        delay = 0.01
+        while True:
+            remaining_ms = max(int((deadline - time.monotonic()) * 1000), 0)
+            connection.execute(f"PRAGMA busy_timeout={remaining_ms}")
+            try:
+                self._initialize(resource)
+                break
+            except sqlite3.OperationalError as error:
+                busy = error.sqlite_errorcode & 0xFF == sqlite3.SQLITE_BUSY
+                if not busy or time.monotonic() + delay >= deadline:
+                    raise
+            time.sleep(delay)
+            delay = min(delay * 2, 0.25)
+        connection.execute("PRAGMA busy_timeout=2000")
 
     def _secure_sidecars(self) -> None:
         """Secure existing sidecars before SQLite acquires their POSIX locks."""
