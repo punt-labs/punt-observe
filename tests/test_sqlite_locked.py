@@ -1,7 +1,8 @@
-"""A lock held by another process delays the store; it does not lose signals."""
+"""A lock held by another process at startup does not turn telemetry off."""
 
 import sqlite3
 import threading
+import time
 from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
@@ -10,15 +11,18 @@ import pytest
 
 from punt_observe.telemetry.sqlite_exporter import SQLiteStore
 
-INSERT = "INSERT INTO spans (end_ns) VALUES (?)"
-# Longer than the 2 second busy timeout of one SQLite call.
-HELD = 2.6
-
 
 @contextmanager
-def locked(path: Path, seconds: float) -> Generator[None]:
+def writer_holds(path: Path, seconds: float) -> Generator[None]:
+    """Hold the write lock of a store that is not in WAL mode yet.
+
+    SQLite refuses the switch to WAL at once in this state, without waiting
+    for the busy timeout.
+    """
+    with sqlite3.connect(path) as setup:
+        setup.execute("PRAGMA user_version=1")
     holder = sqlite3.connect(path, isolation_level=None, check_same_thread=False)
-    holder.execute("BEGIN EXCLUSIVE")
+    holder.execute("BEGIN IMMEDIATE")
     release = threading.Timer(seconds, holder.rollback)
     release.start()
     try:
@@ -28,51 +32,37 @@ def locked(path: Path, seconds: float) -> Generator[None]:
         holder.close()
 
 
-def count(path: Path) -> int:
-    with sqlite3.connect(path) as connection:
-        return int(connection.execute("SELECT count(*) FROM spans").fetchone()[0])
-
-
-def far_future() -> list[tuple[int]]:
-    return [(2**62,)]
-
-
 def test_startup_waits_for_another_process_to_release_the_store(
     tmp_path: Path,
 ) -> None:
     path = tmp_path / "telemetry.db"
     path.touch(mode=0o600)
-    with locked(path, HELD):
+    with writer_holds(path, 0.5):
         store = SQLiteStore(path, 1, {})
     try:
-        assert store.write(INSERT, far_future())
+        assert store.write("INSERT INTO spans (end_ns) VALUES (?)", [(2**62,)])
     finally:
         store.close()
-    assert count(path) == 1
 
 
-def test_a_write_waits_for_another_process_to_release_the_store(
+def test_startup_outlasts_a_lock_held_longer_than_one_busy_timeout(
     tmp_path: Path,
 ) -> None:
     path = tmp_path / "telemetry.db"
-    store = SQLiteStore(path, 1, {})
-    try:
-        with locked(path, HELD):
-            assert store.write(INSERT, far_future())
-    finally:
-        store.close()
-    assert count(path) == 1
+    path.touch(mode=0o600)
+    with writer_holds(path, 2.6):
+        store = SQLiteStore(path, 1, {})
+    store.close()
 
 
-def test_a_lock_that_is_never_released_is_given_up_on(
+def test_startup_gives_up_at_its_deadline(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     path = tmp_path / "telemetry.db"
-    store = SQLiteStore(path, 1, {})
-    monkeypatch.setattr(SQLiteStore, "LOCK_DEADLINE", 0.0, raising=False)
-    try:
-        with locked(path, HELD):
-            assert not store.write(INSERT, far_future())
-    finally:
-        store.close()
-    assert count(path) == 0
+    path.touch(mode=0o600)
+    monkeypatch.setattr(SQLiteStore, "SETUP_DEADLINE", 0.3)
+    with writer_holds(path, 1.5):
+        started = time.monotonic()
+        with pytest.raises(sqlite3.OperationalError, match="locked"):
+            SQLiteStore(path, 1, {})
+        assert time.monotonic() - started < 1.0
