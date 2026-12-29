@@ -756,6 +756,18 @@ def test_installer_refuses_an_environment_uv_could_read_as_an_option(
     assert not commands.exists()
 
 
+@pytest.mark.parametrize("venv", ["venv;id", "venv\nnext", "$(id)", "venv|cat"])
+def test_installer_refuses_unexpected_characters_in_the_environment(
+    tmp_path: Path, venv: str
+) -> None:
+    (tmp_path / "artifact.whl").touch()
+    commands = recording_uv(tmp_path)
+    result = run_installer(tmp_path, venv, "artifact.whl")
+    assert result.returncode != 0
+    assert "install: expected a virtual environment path" in result.stderr
+    assert not commands.exists()
+
+
 def test_provenance_creates_fresh_parent(tmp_path: Path) -> None:
     path = tmp_path / "fresh/tool-results/provenance.json"
     save(path, {"tool": "pin"})
