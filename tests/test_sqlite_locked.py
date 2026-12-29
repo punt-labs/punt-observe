@@ -55,6 +55,41 @@ def test_startup_outlasts_a_lock_held_longer_than_one_busy_timeout(
     store.close()
 
 
+def test_a_slow_startup_leaves_writes_their_full_wait(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "telemetry.db"
+    path.touch(mode=0o600)
+    monkeypatch.setattr(SQLiteStore, "SETUP_DEADLINE", 1.0)
+    with writer_holds(path, 0.6):
+        store = SQLiteStore(path, 1, {})
+    try:
+        holder = sqlite3.connect(path, isolation_level=None, check_same_thread=False)
+        holder.execute("BEGIN IMMEDIATE")
+        release = threading.Timer(1.2, holder.rollback)
+        release.start()
+        assert store.write("INSERT INTO spans (end_ns) VALUES (?)", [(2**62,)])
+        release.join()
+        holder.close()
+    finally:
+        store.close()
+
+
+def test_only_a_busy_store_is_retried(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    attempts: list[int] = []
+
+    def broken(_store: SQLiteStore, _resource: dict[str, str | int]) -> None:
+        attempts.append(1)
+        sqlite3.connect(":memory:").execute("SELECT * FROM missing")
+
+    monkeypatch.setattr(SQLiteStore, "_initialize", broken)
+    with pytest.raises(sqlite3.OperationalError, match="no such table"):
+        SQLiteStore(tmp_path / "telemetry.db", 1, {})
+    assert len(attempts) == 1
+
+
 def test_startup_gives_up_at_its_deadline(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

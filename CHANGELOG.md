@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Wait up to 8 seconds for other processes while setting up the local telemetry
+  store, instead of turning telemetry off when processes start together.
 - Adopt the Punt Labs CI standard: add PR-only concurrency cancellation,
   installed-wheel PR smoke, fail-closed `CI Gate` aggregate, `docs.yml`
   markdownlint workflow, daily `nightly.yml` with unchanged-main skip and
