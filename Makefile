@@ -40,7 +40,7 @@ format: ## Format and fix lint
 
 build: ## Build and validate wheel and sdist
 	uv build
-	uvx twine check dist/*
+	uvx --no-build twine==7.0.0 check dist/*
 
 smoke: ## Build and smoke an installed wheel outside the checkout (includes OTLP)
 	uv venv --allow-existing "$(SMOKE_VENV)"
