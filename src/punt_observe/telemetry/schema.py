@@ -7,9 +7,11 @@ import re
 from collections.abc import Mapping
 from dataclasses import InitVar, dataclass, field
 from types import MappingProxyType
-from typing import Literal, cast
+from typing import ClassVar, Literal, cast
 
 from punt_observe.telemetry._hash_provenance import HASH_TOKEN
+
+_UNITS = ("1", "ms", "s", "By")
 
 
 @dataclass(frozen=True, slots=True)
@@ -52,10 +54,18 @@ class EnumAttr:
         ):
             raise ValueError("invalid closed enum")
 
+    def admit(self, value: object) -> Value | None:
+        """Return the value to export, or None to reject it."""
+        return value if type(value) is str and value in self.values else None
+
 
 @dataclass(frozen=True, slots=True)
 class BoolAttr:
     """Allow only a boolean value."""
+
+    def admit(self, value: object) -> Value | None:
+        """Return the value to export, or None to reject it."""
+        return value if type(value) is bool else None
 
 
 @dataclass(frozen=True, slots=True)
@@ -65,6 +75,33 @@ class IntAttr:
     unit: str = "1"
     min: int | None = None
     max: int | None = None
+    _nonnegative: ClassVar[bool] = False
+
+    def require_valid(self) -> None:
+        """Refuse a definition whose unit or bounds are unusable.
+
+        Raises:
+            ValueError: The unit or the bounds are invalid.
+        """
+        if self.unit not in _UNITS or not self._has_usable_bounds():
+            raise ValueError("invalid integer specification")
+        if self._nonnegative and (type(self.min) is not int or self.min < 0):
+            raise ValueError("nonnegative attribute requires a nonnegative minimum")
+
+    def _has_usable_bounds(self) -> bool:
+        if self.min is not None and type(self.min) is not int:
+            return False
+        if self.max is not None and type(self.max) is not int:
+            return False
+        return self.min is None or self.max is None or self.min <= self.max
+
+    def admit(self, value: object) -> Value | None:
+        """Return the value to export, or None to reject it."""
+        if type(value) is not int:
+            return None
+        if self.min is not None and value < self.min:
+            return None
+        return None if self.max is not None and value > self.max else value
 
 
 @dataclass(frozen=True, slots=True)
@@ -77,12 +114,19 @@ class DurationAttr:
         if self.unit not in ("ms",):
             raise ValueError("duration unit must be ms")
 
+    def admit(self, value: object) -> Value | None:
+        """Return the value to export, or None to reject it."""
+        if type(value) not in (int, float) or not isinstance(value, int | float):
+            return None
+        return value if math.isfinite(value) and value >= 0 else None
+
 
 @dataclass(frozen=True, slots=True)
 class CountAttr(IntAttr):
     """Allow a nonnegative integer count."""
 
     min: int = 0
+    _nonnegative: ClassVar[bool] = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -91,6 +135,7 @@ class SizeAttr(IntAttr):
 
     unit: str = "By"
     min: int = 0
+    _nonnegative: ClassVar[bool] = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -98,11 +143,18 @@ class LengthAttr(IntAttr):
     """Allow a nonnegative derived content length."""
 
     min: int = 0
+    _nonnegative: ClassVar[bool] = True
 
 
 @dataclass(frozen=True, slots=True)
 class HashAttr:
     """Allow only an IdentifierHash, never an arbitrary string."""
+
+    def admit(self, value: object) -> Value | None:
+        """Return the digest to export, or None to reject the value."""
+        if type(value) is not IdentifierHash or not value.is_derived():
+            return None
+        return value.value if re.fullmatch(r"[0-9a-f]{32}", value.value) else None
 
 
 type AttributeSpec = EnumAttr | BoolAttr | IntAttr | DurationAttr | HashAttr
@@ -127,6 +179,12 @@ class SignalSchema:
     unit: str = "1"
 
     def __post_init__(self) -> None:
+        self._require_identity()
+        for key, spec in self.attributes.items():
+            self._require_attribute(key, spec)
+        object.__setattr__(self, "attributes", MappingProxyType(dict(self.attributes)))
+
+    def _require_identity(self) -> None:
         if (
             not re.fullmatch(r"[a-z][a-z0-9-]{0,63}\.[a-z_]+\.[a-z_]+", self.name)
             or type(self.version) is not int
@@ -134,32 +192,19 @@ class SignalSchema:
             or self.kind not in ("span", "event", "counter", "histogram")
         ):
             raise ValueError("invalid signal schema")
-        if self.unit not in ("1", "ms", "s", "By"):
+        if self.unit not in _UNITS:
             raise ValueError("invalid unit")
-        for key, spec in self.attributes.items():
-            if not re.fullmatch(r"[a-z][a-z0-9_]*", key):
-                raise ValueError("invalid attribute name")
-            if isinstance(spec, IntAttr) and (
-                spec.unit not in ("1", "ms", "s", "By")
-                or (spec.min is not None and type(spec.min) is not int)
-                or (spec.max is not None and type(spec.max) is not int)
-                or (
-                    spec.min is not None
-                    and spec.max is not None
-                    and spec.min > spec.max
-                )
-            ):
-                raise ValueError("invalid integer specification")
-            if isinstance(spec, CountAttr | SizeAttr | LengthAttr) and (
-                type(spec.min) is not int or spec.min < 0
-            ):
-                raise ValueError("nonnegative attribute requires a nonnegative minimum")
-            if not isinstance(
-                cast(object, spec),
-                EnumAttr | BoolAttr | IntAttr | DurationAttr | HashAttr,
-            ):
-                raise ValueError("unknown attribute specification")
-        object.__setattr__(self, "attributes", MappingProxyType(dict(self.attributes)))
+
+    def _require_attribute(self, key: str, spec: AttributeSpec) -> None:
+        if not re.fullmatch(r"[a-z][a-z0-9_]*", key):
+            raise ValueError("invalid attribute name")
+        if not isinstance(
+            cast(object, spec),
+            EnumAttr | BoolAttr | IntAttr | DurationAttr | HashAttr,
+        ):
+            raise ValueError("unknown attribute specification")
+        if isinstance(spec, IntAttr):
+            spec.require_valid()
 
 
 class SchemaRegistry:
@@ -188,34 +233,12 @@ class SchemaRegistry:
             spec = schema.attributes.get(key)
             if spec is None:
                 return "unknown_attribute"
-            if isinstance(spec, HashAttr):
-                if (
-                    type(value) is not IdentifierHash
-                    or not value.is_derived()
-                    or not re.fullmatch(r"[0-9a-f]{32}", value.value)
-                ):
-                    return "wrong_hash"
-                result[key] = value.value
-                continue
-            valid = False
-            if isinstance(spec, EnumAttr):
-                valid = type(value) is str and value in spec.values
-            elif isinstance(spec, BoolAttr):
-                valid = type(value) is bool
-            elif isinstance(spec, IntAttr):
-                valid = (
-                    type(value) is int
-                    and (spec.min is None or value >= spec.min)
-                    and (spec.max is None or value <= spec.max)
+            admitted = spec.admit(value)
+            if admitted is None:
+                return (
+                    "wrong_hash"
+                    if isinstance(spec, HashAttr)
+                    else "wrong_type_or_range"
                 )
-            else:
-                valid = (
-                    type(value) in (int, float)
-                    and isinstance(value, int | float)
-                    and math.isfinite(value)
-                    and value >= 0
-                )
-            if not valid or not isinstance(value, str | bool | int | float):
-                return "wrong_type_or_range"
-            result[key] = value
+            result[key] = admitted
         return result

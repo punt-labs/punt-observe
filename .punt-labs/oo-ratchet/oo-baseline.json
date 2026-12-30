@@ -292,9 +292,9 @@
   "src/punt_observe/telemetry/schema.py": {
     "encapsulation_ratio": 1.0,
     "max_params": 3.0,
-    "max_complexity": 21.0,
-    "complexity_excess": 20.75,
-    "module_size": 159.0,
+    "max_complexity": 7.0,
+    "complexity_excess": 4.32,
+    "module_size": 162.0,
     "init_violations": 1.0,
     "public_attr_violations": 0.0,
     "future_annotations": 1.0
