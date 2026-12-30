@@ -31,7 +31,7 @@ exit_registry = cast(Any, _exit)._registry
 
 @pytest.fixture(autouse=True)
 def isolate_exit_phase(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(exit_registry, "_exiting", False, raising=False)
+    monkeypatch.setattr(exit_registry, "_exiting", False)
 
 
 def test_exit_waits_for_worker_registration(monkeypatch: pytest.MonkeyPatch) -> None:
