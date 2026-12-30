@@ -13,7 +13,15 @@
       "mcp__github__*",
       "mcp__GitLab__*",
       "mcp__linear__*",
-      "mcp__rider__*"
+      "mcp__rider__*",
+      "mcp__plugin_beadle_email__*",
+      "mcp__beadle-email__*",
+      "Bash(beadle-email:*)",
+      "Skill(beadle)",
+      "Skill(contacts)",
+      "Skill(inbox)",
+      "Skill(mail)",
+      "Skill(send)"
     ],
     "ask": [
       "Bash(bash:*)",
