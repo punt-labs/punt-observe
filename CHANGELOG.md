@@ -3,10 +3,14 @@
 ## [Unreleased]
 
 - Keep a whole export batch when an integer passes signed 64 bits: metric totals
-  that wide are exported as floating point, and integer attributes and schema
-  versions past the range are refused, so their values no longer reach logs.
+  that wide are exported as floating point. Integer attributes, including integer
+  durations, and schema versions past the range are refused, so a refused
+  attribute value no longer reaches logs. Integer bounds that admit nothing in
+  the range are rejected when the schema is declared.
 - Report an integer too large for a float, given as a duration or a
   measurement, as out of range instead of as an internal telemetry failure.
+- Mark the attribute classes `@final`, except `IntAttr`, which the other integer
+  attribute classes extend.
 - Move internal telemetry names: the public classes and `open_telemetry` are
   imported from `punt_observe.telemetry` (implemented in `telemetry.facade`),
   and `telemetry.config.resolve` is now `TelemetryConfig.under`.

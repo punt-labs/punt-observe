@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import sys
 import threading
 import time
 from collections.abc import Generator, Mapping, Sequence
@@ -20,6 +19,7 @@ from punt_observe.telemetry.schema import (
     SchemaRegistry,
     SignalSchema,
     Value,
+    usable_measurement,
 )
 
 _DEFAULT_CONFIG = TelemetryConfig()
@@ -157,7 +157,8 @@ class Observer:
         kind: str,
     ) -> None:
         try:
-            if type(value) not in (int, float) or not 0 <= value <= sys.float_info.max:
+            measured = usable_measurement(value)
+            if measured is None:
                 self._host.warn("invalid_measurement")
                 return
             validated = self._validate(name, version, attrs, kind)
@@ -168,9 +169,9 @@ class Observer:
                 return
             instrument = self._instrument(name, version, kind, schema.unit)
             if kind == "counter":
-                cast(Any, instrument).add(value, validated, context=Context())
+                cast(Any, instrument).add(measured, validated, context=Context())
             else:
-                cast(Any, instrument).record(value, validated, context=Context())
+                cast(Any, instrument).record(measured, validated, context=Context())
         except Exception:
             self._host.warn("metric_failed")
 

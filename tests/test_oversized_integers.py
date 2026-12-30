@@ -22,6 +22,7 @@ from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import (
 
 from punt_observe.telemetry import (
     CountAttr,
+    DurationAttr,
     IntAttr,
     LengthAttr,
     SignalSchema,
@@ -54,6 +55,9 @@ class Collector:
     def __init__(self) -> None:
         self.metrics: dict[str, float] = {}
         self.spans: list[int] = []
+        self.span_keys: list[set[str]] = []
+        self.counted: list[tuple[set[str], int]] = []
+        self.counts: list[int] = []
         collector = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -80,13 +84,18 @@ class Collector:
                         self.metrics[metric.name] = getattr(
                             point, point.WhichOneof("value") or "as_int"
                         )
+                        self.counted.append(
+                            ({a.key for a in point.attributes}, point.as_int)
+                        )
                     for bucketed in metric.histogram.data_points:
                         self.metrics[metric.name] = bucketed.sum
+                        self.counts.append(bucketed.count)
 
     def take_spans(self, body: bytes) -> None:
         for resource in ExportTraceServiceRequest.FromString(body).resource_spans:
             for scope in resource.scope_spans:
                 for span in scope.spans:
+                    self.span_keys.append({a.key for a in span.attributes})
                     self.spans.extend(
                         a.value.int_value for a in span.attributes if a.key == "big"
                     )
@@ -227,3 +236,107 @@ def test_schema_version_past_64_bits_is_refused() -> None:
     assert SignalSchema("test.cli.run", _HIGHEST, "span").version == _HIGHEST
     with pytest.raises(ValueError, match="invalid signal schema"):
         SignalSchema("test.cli.run", _HIGHEST + 1, "span")
+
+
+_DURATIONS = [
+    SignalSchema("test.cli.run", 1, "span", {"took": DurationAttr()}),
+    SignalSchema("test.cli.calls", 1, "counter", {"took": DurationAttr()}),
+]
+
+
+def test_otlp_refuses_a_span_duration_past_64_bits_without_logging_it(
+    collector: Collector, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.WARNING)
+    telemetry = open_telemetry("test", _DURATIONS, _otlp(collector))
+    for took in (_HIGHEST, _HIGHEST + 1, 1e300):
+        with telemetry.span("test.cli.run", 1, took=took):
+            pass
+    telemetry.shutdown(5)
+    assert collector.span_keys == [{"took", "punt.schema_version"}] * 2
+    assert caplog.messages == ["Telemetry dropped: wrong_type_or_range"]
+
+
+def test_otlp_never_counts_a_refused_duration_under_other_attributes(
+    collector: Collector, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.WARNING)
+    telemetry = open_telemetry("test", _DURATIONS, _otlp(collector))
+    telemetry.count("test.cli.calls", 1, took=5)
+    telemetry.count("test.cli.calls", 1, took=_HIGHEST + 1)
+    telemetry.shutdown(5)
+    assert collector.counted == [({"took", "punt.schema_version"}, 1)]
+    assert caplog.messages == ["Telemetry dropped: wrong_type_or_range"]
+
+
+def test_duration_integers_stop_at_64_bits_and_floats_do_not() -> None:
+    assert DurationAttr().admit(_HIGHEST) == _HIGHEST
+    assert DurationAttr().admit(_HIGHEST + 1) is None
+    assert DurationAttr().admit(1e300) == 1e300
+
+
+_MIXED = [
+    pytest.param((2**70, 1.5), float(2**70) + 1.5, id="wide-then-float"),
+    pytest.param((_MOST, _MOST, 1.5), float("inf"), id="past-float-then-float"),
+]
+
+
+@pytest.mark.parametrize(("values", "total"), _MIXED)
+def test_sqlite_keeps_a_float_recorded_after_a_huge_integer(
+    values: tuple[float, ...],
+    total: float,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.WARNING)
+    telemetry = open_telemetry("test", SCHEMAS)
+    for value in values:
+        telemetry.record("test.cli.duration", 1, value)
+    telemetry.shutdown(5)
+    database = sqlite3.connect(tmp_path / ".punt-labs/test/telemetry.db")
+    try:
+        rows = database.execute("SELECT count, sum FROM metric_points").fetchall()
+    finally:
+        database.close()
+    assert rows == [(len(values), total)]
+    assert caplog.messages == []
+
+
+@pytest.mark.parametrize(("values", "total"), _MIXED)
+def test_otlp_keeps_a_float_recorded_after_a_huge_integer(
+    values: tuple[float, ...],
+    total: float,
+    collector: Collector,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.WARNING)
+    telemetry = open_telemetry("test", SCHEMAS, _otlp(collector))
+    for value in values:
+        telemetry.record("test.cli.duration", 1, value)
+    telemetry.shutdown(5)
+    assert collector.counts == [len(values)]
+    assert collector.metrics == {"test.cli.duration": total}
+    assert caplog.messages == []
+
+
+@pytest.mark.parametrize(
+    "spec",
+    [
+        IntAttr(min=_HIGHEST + 1),
+        IntAttr(max=_LOWEST - 1),
+        CountAttr(min=_HIGHEST + 1),
+    ],
+    ids=["min-above", "max-below", "count-min-above"],
+)
+def test_bounds_that_admit_nothing_are_refused_when_declared(spec: IntAttr) -> None:
+    with pytest.raises(ValueError, match="invalid integer specification"):
+        SignalSchema("test.cli.run", 1, "span", {"big": spec})
+
+
+def test_bounds_touching_the_64_bit_edges_are_accepted() -> None:
+    SignalSchema(
+        "test.cli.run",
+        1,
+        "span",
+        {"low": IntAttr(max=_LOWEST), "high": IntAttr(min=_HIGHEST)},
+    )

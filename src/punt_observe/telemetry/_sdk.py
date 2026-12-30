@@ -34,7 +34,7 @@ def fit_totals(data: MetricsData) -> MetricsData:
 
     Admitted values can add up past 64 bits, which would make an exporter lose
     the whole batch, so totals are checked after aggregation. A wide total is
-    sent as floating point, and one past the float range as infinity.
+    sent as floating point.
     """
     return replace(data, resource_metrics=[_resource(r) for r in data.resource_metrics])
 
@@ -55,15 +55,8 @@ def _metric(metric: Metric) -> Metric:
 
 def _point(point: Any) -> Any:
     wide = {
-        name: _floating(total)
+        name: float(total)
         for name in ("value", "sum", "min", "max")
         if type(total := getattr(point, name, None)) is int and total not in INT64
     }
     return replace(point, **wide) if wide else point
-
-
-def _floating(total: int) -> float:
-    try:
-        return float(total)
-    except OverflowError:
-        return float("inf") if total > 0 else float("-inf")

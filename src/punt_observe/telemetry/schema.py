@@ -96,15 +96,19 @@ class IntAttr:
             return False
         if self.max is not None and type(self.max) is not int:
             return False
-        return self.min is None or self.max is None or self.min <= self.max
+        return bool(self._admissible())
+
+    def _admissible(self) -> range:
+        """Return the integers inside both the declared bounds and 64 bits."""
+        low = INT64[0] if self.min is None else max(self.min, INT64[0])
+        high = INT64[-1] if self.max is None else min(self.max, INT64[-1])
+        return range(low, high + 1)
 
     def admit(self, value: object) -> Value | None:
         """Return the value to export, or None to reject it."""
         if type(value) is not int:
             return None
-        low = INT64[0] if self.min is None else max(self.min, INT64[0])
-        high = INT64[-1] if self.max is None else min(self.max, INT64[-1])
-        return value if low <= value <= high else None
+        return value if value in self._admissible() else None
 
 
 @final
@@ -122,7 +126,8 @@ class DurationAttr:
         """Return the value to export, or None to reject it."""
         if type(value) not in (int, float) or not isinstance(value, int | float):
             return None
-        return value if 0 <= value <= sys.float_info.max else None
+        high = INT64[-1] if type(value) is int else sys.float_info.max
+        return value if 0 <= value <= high else None
 
 
 @final
@@ -163,6 +168,19 @@ class HashAttr:
         if type(value) is not IdentifierHash or not value.is_derived():
             return None
         return value.value if re.fullmatch(r"[0-9a-f]{32}", value.value) else None
+
+
+def usable_measurement(value: object) -> float | None:
+    """Return what a counter or histogram may be given, or None to reject it.
+
+    An integer past 64 bits is returned as a float, because the SDK's integer
+    sum of such values could not take a later float.
+    """
+    if type(value) not in (int, float) or not isinstance(value, int | float):
+        return None
+    if not 0 <= value <= sys.float_info.max:
+        return None
+    return float(value) if type(value) is int and value not in INT64 else value
 
 
 type AttributeSpec = EnumAttr | BoolAttr | IntAttr | DurationAttr | HashAttr
