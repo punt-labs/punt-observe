@@ -187,15 +187,18 @@ def usable_measurement(value: object) -> float | None:
     return float(value) if type(value) is int and value not in INT64 else value
 
 
-def _carried(admitted: Value | None) -> Value | None:
-    """Drop an admitted integer that no exporter can carry.
+def _carried(spec: AttributeSpec, admitted: Value | None) -> Value | None:
+    """Hold an integer attribute to a plain signed 64-bit integer.
 
-    A consumer subclass may override admit. int.__int__ reads the true value of
-    an int subclass, and keeps the range test constant-time.
+    A consumer subclass may override admit, so its result is not trusted.
+    int.__int__ reads the true value of an int subclass.
     """
-    if isinstance(admitted, int) and int.__int__(admitted) not in INT64:
+    if not isinstance(spec, IntAttr):
+        return admitted
+    if not isinstance(admitted, int):
         return None
-    return admitted
+    plain = int.__int__(admitted)
+    return plain if plain in INT64 else None
 
 
 type AttributeSpec = EnumAttr | BoolAttr | IntAttr | DurationAttr | HashAttr
@@ -274,7 +277,7 @@ class SchemaRegistry:
             spec = schema.attributes.get(key)
             if spec is None:
                 return "unknown_attribute"
-            admitted = _carried(spec.admit(value))
+            admitted = _carried(spec, spec.admit(value))
             if admitted is None:
                 return (
                     "wrong_hash"

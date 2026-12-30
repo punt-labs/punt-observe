@@ -11,6 +11,7 @@ import threading
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import cast
 
 import pytest
 from opentelemetry.proto.collector.metrics.v1.metrics_service_pb2 import (
@@ -383,3 +384,38 @@ def test_otlp_never_sees_a_wide_integer_from_a_consumer_attribute(
     telemetry.shutdown(5)
     assert collector.spans == [_HIGHEST]
     assert caplog.messages == ["Telemetry dropped: wrong_type_or_range"]
+
+
+def _returning(result: object) -> IntAttr:
+    class Returning(IntAttr):
+        def admit(self, value: object) -> int | None:
+            return cast(int, result)
+
+    return Returning()
+
+
+@pytest.mark.parametrize("result", ["caller text", 1.5], ids=["str", "float"])
+def test_an_integer_attribute_never_exports_another_type(
+    result: object, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.WARNING)
+    schema = SignalSchema("test.cli.run", 1, "span", {"big": _returning(result)})
+    telemetry = open_telemetry("test", [schema])
+    with telemetry.span("test.cli.run", 1, big=5):
+        pass
+    telemetry.shutdown(5)
+    database = sqlite3.connect(tmp_path / ".punt-labs/test/telemetry.db")
+    try:
+        rows = database.execute("SELECT attributes FROM spans").fetchall()
+    finally:
+        database.close()
+    assert rows == []
+    assert caplog.messages == ["Telemetry dropped: wrong_type_or_range"]
+
+
+def test_an_integer_attribute_exports_a_plain_int() -> None:
+    spec = _returning(_Wide(5))
+    registry = SchemaRegistry([SignalSchema("test.cli.run", 1, "span", {"big": spec})])
+    admitted = registry.validate("test.cli.run", 1, {"big": 5})
+    assert isinstance(admitted, dict)
+    assert type(admitted["big"]) is int
