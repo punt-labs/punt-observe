@@ -172,7 +172,7 @@ def test_fork_while_pruner_holds_store_lock_uses_fresh_child_state(
             with (
                 cast(Any, current)._lock,
                 cast(Any, telemetry)._lock,
-                cast(Any, _diagnostics)._lock,
+                cast(Any, _diagnostics)._limiter._lock,
             ):
                 entered.set()
                 release.wait(10)
@@ -346,7 +346,7 @@ def test_prune_failure_is_rate_limited_private_and_does_not_stop_scheduler(
         original(store)
         recovered.set()
 
-    monkeypatch.setattr(_diagnostics, "_last", float("-inf"))
+    monkeypatch.setattr(cast(Any, _diagnostics)._limiter, "_last", float("-inf"))
     caplog.set_level(logging.WARNING, logger="punt_observe.telemetry")
     monkeypatch.setattr(SQLiteStore, "prune", flaky)
     try:
@@ -366,7 +366,7 @@ def test_first_diagnostic_is_emitted_during_first_minute_after_boot(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     monkeypatch.setattr(_diagnostics, "time", SimpleNamespace(monotonic=lambda: 30.0))
-    monkeypatch.setattr(_diagnostics, "_last", 0)
+    monkeypatch.setattr(cast(Any, _diagnostics)._limiter, "_last", 0)
     _diagnostics.reset_after_fork()
     caplog.set_level(logging.WARNING, logger="punt_observe.telemetry")
     _diagnostics.warn("sqlite_prune_failed")

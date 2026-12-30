@@ -102,7 +102,7 @@ allow = 7
 
 [tool.oo-ratchet.goal.oo]
 mode = "advise"
-allow = 23
+allow = 22
 
 [tool.oo-ratchet.goal.coupling]
 mode = "advise"
@@ -113,7 +113,7 @@ mode = "advise"
 allow = 1
 
 [tool.oo-ratchet.goal.design-advisory]
-allow = 12
+allow = 4
 
 [tool.coverage.run]
 source = ["punt_observe"]

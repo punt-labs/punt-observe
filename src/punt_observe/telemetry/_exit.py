@@ -6,20 +6,28 @@ import atexit
 import threading
 import time
 from collections.abc import Callable
+from typing import Self, final
 
 from punt_observe.telemetry._diagnostics import warn
 
 _TIMEOUT_S = 2.0
-_lock = threading.Lock()
-_pending: set[ExitFlush] = set()
-_exiting = False
 
 
 class ExitFlush:
     """Retain pending providers and prepare cleanup before Python stops threads."""
 
-    def __init__(self, shutdown: Callable[[float], None]) -> None:
+    _shutdown: Callable[[float], None]
+    _ready: threading.Event
+    _done: threading.Event
+    _cancelled: bool
+    _deadline: float
+    _thread: threading.Thread
+    _registry: _ExitRegistry
+
+    def __new__(cls, shutdown: Callable[[float], None]) -> Self:
+        self = super().__new__(cls)
         self._shutdown = shutdown
+        self._registry = _registry
         self._ready = threading.Event()
         self._done = threading.Event()
         self._cancelled = False
@@ -27,18 +35,17 @@ class ExitFlush:
         self._thread = threading.Thread(
             target=self._run, name="punt-observe-exit", daemon=True
         )
-        with _lock:
-            if _exiting:
-                self._cancelled = True
-                self._done.set()
-                return
-            _pending.add(self)
+        if not self._registry.admit(self):
+            self._cancelled = True
+            self._done.set()
+            return self
         try:
             self._thread.start()
         except BaseException:
             self.cancel()
             self._done.set()
             raise
+        return self
 
     def _run(self) -> None:
         self._ready.wait()
@@ -52,8 +59,7 @@ class ExitFlush:
 
     def cancel(self) -> None:
         """Forget explicit shutdown and release its unused exit worker."""
-        with _lock:
-            _pending.discard(self)
+        self._registry.discard(self)
         self._cancelled = True
         self._ready.set()
 
@@ -67,29 +73,55 @@ class ExitFlush:
         self._done.wait(max(0.0, deadline - time.monotonic()))
 
 
-def reset_after_fork() -> None:
-    """Discard parent-only work without touching inherited synchronization."""
-    global _lock, _pending, _exiting
-    _lock = threading.Lock()
-    _pending = set()
-    _exiting = False
+@final
+class _ExitRegistry:
+    """Own the flushes pending at process exit."""
+
+    _lock: threading.Lock
+    _pending: set[ExitFlush]
+    _exiting: bool
+
+    def __new__(cls) -> Self:
+        self = super().__new__(cls)
+        self.reset_after_fork()
+        return self
+
+    def reset_after_fork(self) -> None:
+        """Discard parent-only work without touching inherited synchronization."""
+        self._lock = threading.Lock()
+        self._pending = set()
+        self._exiting = False
+
+    def admit(self, task: ExitFlush) -> bool:
+        """Retain a pending flush, unless the process is already exiting."""
+        with self._lock:
+            if self._exiting:
+                return False
+            self._pending.add(task)
+            return True
+
+    def discard(self, task: ExitFlush) -> None:
+        """Forget a flush that no longer needs to run at exit."""
+        with self._lock:
+            self._pending.discard(task)
+
+    def shutdown_at_exit(self) -> None:
+        """Run every pending flush within one shared time budget."""
+        deadline = time.monotonic() + _TIMEOUT_S
+        if not self._lock.acquire(timeout=max(0.0, deadline - time.monotonic())):
+            return
+        try:
+            self._exiting = True
+            pending = tuple(self._pending)
+            self._pending.clear()
+        finally:
+            self._lock.release()
+        for task in pending:
+            task.request(deadline)
+        for task in pending:
+            task.wait(deadline)
 
 
-def _shutdown_at_exit() -> None:
-    global _exiting
-    deadline = time.monotonic() + _TIMEOUT_S
-    if not _lock.acquire(timeout=max(0.0, deadline - time.monotonic())):
-        return
-    try:
-        _exiting = True
-        pending = tuple(_pending)
-        _pending.clear()
-    finally:
-        _lock.release()
-    for task in pending:
-        task.request(deadline)
-    for task in pending:
-        task.wait(deadline)
-
-
-atexit.register(_shutdown_at_exit)
+_registry = _ExitRegistry()
+reset_after_fork = _registry.reset_after_fork
+atexit.register(_registry.shutdown_at_exit)

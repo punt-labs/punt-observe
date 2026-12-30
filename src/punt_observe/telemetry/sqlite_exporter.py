@@ -21,9 +21,6 @@ from opentelemetry.sdk.trace.export import SpanExporter, SpanExportResult
 from punt_observe._private_fs import PrivatePaths
 from punt_observe.telemetry._diagnostics import warn
 
-# Never close inherited handles: SQLite may have forked with an internal mutex held.
-_INHERITED_CONNECTIONS: list[sqlite3.Connection] = []
-
 _DDL = """
 CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS spans(
@@ -54,6 +51,10 @@ class SQLiteStore:
     # Six processes starting together have needed over 3; giving up turns
     # telemetry off for the whole process. Exports keep their 2 second wait.
     SETUP_DEADLINE: ClassVar[float] = 8.0
+    # A forked child keeps its parent's connections alive and never closes them:
+    # SQLite may have forked with an internal mutex held, and closing one in the
+    # child would act on the parent's database.
+    _inherited: ClassVar[list[sqlite3.Connection]] = []
 
     def __init__(
         self, path: Path, retention_days: int, resource: dict[str, str | int]
@@ -128,7 +129,7 @@ class SQLiteStore:
         """Replace inherited synchronization and defer opening a child connection."""
         self._lock = threading.Lock()
         if self._conn is not None:
-            _INHERITED_CONNECTIONS.append(self._conn)
+            self._inherited.append(self._conn)
             self._conn = None
         self._last_prune = 0.0
 
