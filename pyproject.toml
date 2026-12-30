@@ -99,7 +99,7 @@ allow = 0
 
 [tool.oo-ratchet.goal.design]
 mode = "advise"
-allow = 1
+allow = 0
 
 [tool.oo-ratchet.goal.oo]
 mode = "advise"
@@ -114,8 +114,12 @@ mode = "advise"
 allow = 1
 
 [tool.oo-ratchet.goal.design-advisory]
-allow = 4
+allow = 0
 reviewed = [
+    { rule = "stateless-function-bag", path = "src/punt_observe/logging/redactor.py", symbol = "Redaction", reason = "LogRedactor overrides its one machine-dependent step; module functions cannot be overridden." },
+    { rule = "primitive-params", path = "src/punt_observe/logging/log_form.py", symbol = "log_form", reason = "No value carries a rule checked in more than one place." },
+    { rule = "split-cohesion", path = "src/punt_observe/telemetry/_pruning.py", symbol = "PeriodicPruner", reason = "stop and join are the two halves of shutting down its one thread." },
+    { rule = "split-cohesion", path = "src/punt_observe/telemetry/sqlite_exporter.py", symbol = "SQLiteMetricExporter", reason = "force_flush and shutdown are required by the MetricExporter base class." },
     { rule = "split-cohesion", path = "src/punt_observe/telemetry/providers.py", symbol = "Providers", reason = "Callers hold one Pipeline and use emitting and lifecycle together." },
 ]
 

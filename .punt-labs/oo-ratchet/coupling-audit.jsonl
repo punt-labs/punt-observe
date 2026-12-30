@@ -10,3 +10,4 @@
 {"ts":"2026-12-30T04:19:05Z","commit":"2e5466c","source":null,"files_scored":32,"files_improved":0,"files_regressed":0,"verdict":"pass","reason":null,"deltas":{"src/punt_observe/telemetry/schema.py":{"public_names":[11.0,12.0]}}}
 {"ts":"2026-12-30T15:18:53Z","commit":"e1d19e8","source":null,"files_scored":32,"files_improved":0,"files_regressed":0,"verdict":"pass","reason":null,"deltas":{"src/punt_observe/telemetry/providers.py":{"max_lcom":[0.429,0.255],"avg_lcom":[0.143,0.152]}}}
 {"ts":"2026-12-30T19:26:16Z","commit":"668df7f","source":null,"files_scored":32,"files_improved":0,"files_regressed":0,"verdict":"pass","reason":null,"deltas":{"src/punt_observe/telemetry/otlp.py":{"max_lcom":[0.0,0.3],"avg_lcom":[0.0,0.3]}}}
+{"ts":"2026-12-30T19:48:34Z","commit":"f18b9b0","source":null,"files_scored":32,"files_improved":0,"files_regressed":0,"verdict":"pass","reason":null,"deltas":{}}
