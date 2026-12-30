@@ -12,6 +12,8 @@ from dataclasses import dataclass
 from functools import partial
 from typing import Any, cast, final, override
 
+import opentelemetry.sdk.resources as sdk_resources
+import opentelemetry.sdk.version as sdk_version
 from opentelemetry.metrics import Meter
 from opentelemetry.sdk.metrics import (
     AlwaysOffExemplarFilter,
@@ -54,7 +56,7 @@ from punt_observe.telemetry.sqlite_exporter import (
 importlib.import_module("concurrent.futures.thread")
 
 _PRUNE_INTERVAL_S = 3600.0
-_SDK_LOCK_NAME = "_all_metric_readers_lock"
+_SDK_VERSION = tuple(int(part) for part in sdk_version.__version__.split(".")[:2])
 
 
 def _cleanup_failed_setup(shutdown: Callable[[], None]) -> None:
@@ -65,22 +67,31 @@ def _cleanup_failed_setup(shutdown: Callable[[], None]) -> None:
 
 
 @final
-class _SdkClassLock:
-    """Free the lock every MeterProvider shares, which a fork may copy held.
+@dataclass(frozen=True)
+class _SdkLock:
+    """A private SDK lock that a fork may copy held, replaced in every child."""
 
-    Newer SDKs replace it from a provider's own fork hook, which needs a live
-    provider; 1.39 never does. The name is private to the SDK.
-    """
+    owner: object
+    name: str
+    since: tuple[int, int]
 
     def reset_after_fork(self) -> None:
-        """Give the child a lock no parent thread can be holding."""
-        setattr(MeterProvider, _SDK_LOCK_NAME, threading.Lock())
+        """Give the child a lock no parent thread can be holding, or report it."""
+        if hasattr(self.owner, self.name):
+            setattr(self.owner, self.name, threading.Lock())
+        elif self.since <= _SDK_VERSION:
+            warn("sdk_lock_missing")
 
 
-# Registered for the life of the process: a child needs the lock even when no
-# telemetry was open at the fork.
-_sdk_class_lock = _SdkClassLock()
-register(_sdk_class_lock)
+# Registered for the life of the process: a child needs these even when no
+# telemetry was open at the fork. The SDK never replaces the service instance id
+# lock, and only newer SDKs replace the class lock, from a live provider's hook.
+_sdk_locks = (
+    _SdkLock(MeterProvider, "_all_metric_readers_lock", (1, 39)),
+    _SdkLock(sdk_resources, "_service_instance_id_lock", (1, 43)),
+)
+for _sdk_lock in _sdk_locks:
+    register(_sdk_lock)
 
 
 class _PrivateResource(Resource):

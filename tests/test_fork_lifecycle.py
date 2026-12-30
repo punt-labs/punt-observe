@@ -7,18 +7,24 @@ import os
 import subprocess
 import sys
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 from unittest.mock import MagicMock
 
+import opentelemetry.sdk.resources as sdk_resources
+import opentelemetry.sdk.version as sdk_version
 import pytest
 from opentelemetry.sdk.metrics import MeterProvider
 from opentelemetry.sdk.metrics.export import InMemoryMetricReader
+from opentelemetry.sdk.trace import TracerProvider
+
+from punt_observe.telemetry import _fork, providers
 
 # Runs in its own interpreter with an injected OTLP exporter. argv: scenario.
 _SCRIPT = """
-import json, os, signal, sys, threading, time
+import gc, json, os, signal, sys, threading, time
 from pathlib import Path
 
+import opentelemetry.sdk.resources as sdk_resources
 from opentelemetry.sdk.metrics import MeterProvider
 from opentelemetry.sdk.metrics.export import MetricExporter, MetricExportResult
 from opentelemetry.sdk.trace.export import SpanExporter, SpanExportResult
@@ -182,12 +188,12 @@ def fork_during_shutdown():
     worker.join()
 
 
-def fork_with_class_lock_held(body):
-    # What another thread constructing a MeterProvider holds at the fork.
+def fork_with_lock_held(lock, body):
+    # What another thread inside the SDK holds at the fork.
     held, release = threading.Event(), threading.Event()
 
     def hold():
-        with MeterProvider._all_metric_readers_lock:
+        with lock:
             held.set()
             release.wait()
 
@@ -217,12 +223,19 @@ if scenario == "grandchild":
     sys.exit(0)
 count(1)
 if scenario == "class-lock-held":
-    fork_with_class_lock_held(count_and_shut_down)
+    fork_with_lock_held(MeterProvider._all_metric_readers_lock, count_and_shut_down)
     telemetry.shutdown()
     sys.exit(0)
 if scenario == "class-lock-held-nothing-open":
     telemetry.shutdown()
-    fork_with_class_lock_held(open_and_count)
+    # No provider may survive, or a newer SDK's own hook would replace the lock.
+    del telemetry
+    gc.collect()
+    fork_with_lock_held(MeterProvider._all_metric_readers_lock, open_and_count)
+    sys.exit(0)
+if scenario == "service-id-lock-held":
+    fork_with_lock_held(sdk_resources._service_instance_id_lock, count_and_shut_down)
+    telemetry.shutdown()
     sys.exit(0)
 if scenario == "fork-during-shutdown":
     fork_during_shutdown()
@@ -310,6 +323,55 @@ def test_sdk_still_guards_reader_registration_with_the_lock_reset_at_fork(
     monkeypatch.setattr(MeterProvider, "_all_metric_readers_lock", lock)
     MeterProvider(metric_readers=[InMemoryMetricReader()]).shutdown()
     lock.__enter__.assert_called()
+
+
+_SDK_VERSION = tuple(int(part) for part in sdk_version.__version__.split(".")[:2])
+# The service instance id lock arrived in 1.43.
+_HAS_SERVICE_ID_LOCK = _SDK_VERSION >= (1, 43)
+
+
+@pytest.mark.skipif(not _HAS_SERVICE_ID_LOCK, reason="SDK has no such lock")
+def test_child_forks_when_the_sdk_service_id_lock_was_held(tmp_path: Path) -> None:
+    rows = _run(tmp_path, "service-id-lock-held")
+    assert _values(rows, "child", "point") == [10]
+
+
+@pytest.mark.skipif(not _HAS_SERVICE_ID_LOCK, reason="SDK has no such lock")
+def test_sdk_tracer_fork_hook_still_takes_the_service_id_lock_reset_at_fork(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Fail if the SDK renames the module lock that a forked child replaces."""
+    lock = MagicMock()
+    assert hasattr(sdk_resources, "_service_instance_id_lock")
+    monkeypatch.setattr(sdk_resources, "_service_instance_id_lock", lock)
+    provider = TracerProvider(shutdown_on_exit=False)
+    cast(Any, provider)._handle_fork()
+    provider.shutdown()
+    lock.__enter__.assert_called()
+
+
+@pytest.mark.parametrize(
+    ("owner", "name", "version", "warned"),
+    [
+        (MeterProvider, "_all_metric_readers_lock", (1, 39), True),
+        (sdk_resources, "_service_instance_id_lock", (1, 43), True),
+        (sdk_resources, "_service_instance_id_lock", (1, 42), False),
+    ],
+)
+def test_a_missing_sdk_lock_is_reported_where_the_sdk_should_have_it(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    owner: object,
+    name: str,
+    version: tuple[int, int],
+    warned: bool,
+) -> None:
+    monkeypatch.setattr(providers, "_SDK_VERSION", version, raising=False)
+    monkeypatch.delattr(owner, name, raising=False)
+    cast(Any, _fork)._registry.after_fork()
+    messages = [record.getMessage() for record in caplog.records]
+    assert ("Telemetry dropped: sdk_lock_missing" in messages) is warned
+    assert not hasattr(owner, name)
 
 
 def test_child_that_records_nothing_still_shuts_its_exporter_down(

@@ -114,10 +114,21 @@ their metric provider has shut down.
 Import `concurrent.futures.thread` with the providers: the SDK otherwise imports
 it inside a fork hook, and a grandchild deadlocks in `os.fork`.
 
-Every `MeterProvider` shares one class lock, which a fork can copy while another
-thread holds it. The fork hook replaces it in the child. SDK 1.39 never does, and
-newer SDKs do only from the hook of a provider still alive. A test fails if the
-SDK renames `_all_metric_readers_lock`.
+A fork can copy an SDK lock while another thread holds it. The fork hook replaces
+two in the child:
+
+- `MeterProvider._all_metric_readers_lock`, shared by every `MeterProvider`. SDK
+  1.39 never replaces it, and newer SDKs do only from the hook of a provider still
+  alive.
+- `opentelemetry.sdk.resources._service_instance_id_lock`, from SDK 1.43. The SDK
+  never replaces it and takes it in the fork hook of every provider.
+
+A test fails if the SDK renames either. At run time a lock missing from a version
+that should have it is reported as `sdk_lock_missing`.
+
+Not covered: a provider the host application builds before it imports
+`punt_observe`. Its fork hook runs before ours, so it can still hang in `os.fork`
+on a held service instance id lock. Import `punt_observe.telemetry` first.
 
 The timer override relies on the SDK's private `_ticker`; the nested-fork test
 fails if the SDK renames it.
