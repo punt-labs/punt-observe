@@ -108,5 +108,5 @@ def test_no_home_directory_means_no_capture(
 
 
 def test_public_signatures_resolve_their_type_hints() -> None:
-    assert "exporter_factory" in get_type_hints(Telemetry.__init__)
+    assert "exporter_factory" in get_type_hints(Telemetry.__new__)
     assert get_type_hints(Telemetry)

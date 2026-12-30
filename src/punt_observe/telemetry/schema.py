@@ -7,7 +7,7 @@ import sys
 from collections.abc import Mapping
 from dataclasses import InitVar, dataclass, field
 from types import MappingProxyType
-from typing import ClassVar, Literal, cast, final
+from typing import ClassVar, Literal, Self, cast, final
 
 from punt_observe.telemetry._hash_provenance import HASH_TOKEN
 from punt_observe.telemetry._int64 import INT64
@@ -268,13 +268,18 @@ class SchemaRegistry:
         ValueError: A schema is not exactly a SignalSchema, or is declared twice.
     """
 
-    def __init__(self, schemas: tuple[SignalSchema, ...] | list[SignalSchema]) -> None:
+    _schemas: dict[tuple[str, int], SignalSchema]
+
+    def __new__(cls, schemas: tuple[SignalSchema, ...] | list[SignalSchema]) -> Self:
+        """Index the schemas by name and version."""
+        self = super().__new__(cls)
         schemas = tuple(schemas)  # keep exactly what was validated
         if any(type(cast(object, s)) is not SignalSchema for s in schemas):
             raise ValueError("unknown schema type")
         self._schemas = {(s.name, s.version): s for s in schemas}
         if len(self._schemas) != len(schemas):
             raise ValueError("duplicate schema")
+        return self
 
     def get(self, name: str, version: int) -> SignalSchema | None:
         """Return a declared schema, or None for an unknown name/version."""
