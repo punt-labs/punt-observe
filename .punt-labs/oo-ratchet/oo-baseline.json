@@ -270,11 +270,11 @@
     "future_annotations": 1.0
   },
   "src/punt_observe/telemetry/providers.py": {
-    "encapsulation_ratio": 0.821,
+    "encapsulation_ratio": 0.839,
     "max_params": 3.0,
     "max_complexity": 10.0,
-    "complexity_excess": 2.85,
-    "module_size": 281.0,
+    "complexity_excess": 2.68,
+    "module_size": 298.0,
     "init_violations": 3.0,
     "public_attr_violations": 5.0,
     "future_annotations": 1.0

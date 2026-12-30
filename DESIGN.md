@@ -103,9 +103,19 @@ environment.
 **Status:** Accepted.
 
 A forked child inherits the parent's unexported counter and histogram totals.
-The child disowns the inherited exporter wrapper, which then drops every batch,
-and builds its own meter provider and reader on first use. Cached instruments
-are dropped with it. An idle child builds nothing.
+The metric exporter wrapper and the reader's timer remember the process that
+built them and do nothing in any other. The child builds its own meter provider
+and reader on first use, under a lock replaced at fork, and never once shutdown
+has begun. Cached instruments are dropped with the old pipeline. The exporter
+belongs to the provider bundle: a failed build leaves it open, and a child that
+built no pipeline still shuts it down. Providers stay registered for fork until
+their metric provider has shut down.
+
+Import `concurrent.futures.thread` with the providers: the SDK otherwise imports
+it inside a fork hook, and a grandchild deadlocks in `os.fork`.
+
+The timer override relies on the SDK's private `_ticker`; the nested-fork test
+fails if the SDK renames it.
 
 **Rejected:** flushing before fork, which does store or network IO inside every
 fork. Draining the inherited provider in the child, which takes SDK locks that
