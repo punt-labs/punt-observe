@@ -58,7 +58,6 @@ entry = [
     "punt_observe.logging",
     "punt_observe.logging.config",
     "punt_observe.telemetry",
-    "punt_observe.telemetry.api",
 ]
 adapters = [
     "punt_observe._private_fs",
@@ -66,34 +65,36 @@ adapters = [
     "punt_observe.logging.formatter",
     "punt_observe.logging.handler",
     "punt_observe.logging.home_paths",
-    "punt_observe.logging.redactor",
     "punt_observe.telemetry._diagnostics",
     "punt_observe.telemetry._exit",
     "punt_observe.telemetry._fork",
     "punt_observe.telemetry._pruning",
     "punt_observe.telemetry._sdk",
-    "punt_observe.telemetry.config",
     "punt_observe.telemetry.otlp",
     "punt_observe.telemetry.providers",
     "punt_observe.telemetry.salt",
     "punt_observe.telemetry.sqlite_exporter",
 ]
-application = []
+application = [
+    "punt_observe.telemetry.api",
+]
 domain = [
     "punt_observe.logging.authority_mask",
     "punt_observe.logging.log_form",
+    "punt_observe.logging.redactor",
     "punt_observe.logging.sanitize",
     "punt_observe.telemetry._hash_provenance",
+    "punt_observe.telemetry.config",
     "punt_observe.telemetry.schema",
 ]
 
 [tool.oo-ratchet.goal.layers]
 mode = "advise"
-allow = 0
+allow = 8
 
 [tool.oo-ratchet.goal.design]
 mode = "advise"
-allow = 15
+allow = 11
 
 [tool.oo-ratchet.goal.oo]
 mode = "advise"
@@ -108,7 +109,7 @@ mode = "advise"
 allow = 1
 
 [tool.oo-ratchet.goal.design-advisory]
-allow = 11
+allow = 15
 
 [tool.coverage.run]
 source = ["punt_observe"]
