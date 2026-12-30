@@ -39,7 +39,7 @@ check: lint type test check-oo check-coupling check-suppressions check-layers ch
 SRC := src/punt_observe/
 # Not a dev dependency: punt-oo-ratchet depends on punt-observe, so locking it
 # here makes this project depend on an older release of itself.
-OO_RATCHET := uvx --no-build --from punt-oo-ratchet==0.18.0 oo-ratchet
+OO_RATCHET := uvx --no-build --from punt-oo-ratchet==0.19.0 oo-ratchet
 OO_BASE ?=
 COUPLING_BASE ?=
 SUPPRESSION_BASE ?=
