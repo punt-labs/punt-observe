@@ -349,9 +349,10 @@ def test_sdk_tracer_fork_hook_still_takes_the_service_id_lock_reset_at_fork(
 
 
 # Imports telemetry against an SDK of the given version that lacks one lock, then
-# forks. argv: claimed SDK version, lock name.
+# configures logging, as an application does, opens telemetry twice and forks.
+# argv: claimed SDK version, lock name.
 _MISSING_LOCK_SCRIPT = """
-import logging, os, sys
+import os, sys
 
 import opentelemetry.sdk.resources as sdk_resources
 import opentelemetry.sdk.version as sdk_version
@@ -362,15 +363,17 @@ sdk_version.__version__ = version
 owner = MeterProvider if hasattr(MeterProvider, name) else sdk_resources
 if hasattr(owner, name):
     delattr(owner, name)
-logging.basicConfig(format="%(process)d %(message)s")
-print(os.getpid(), flush=True)
 
+from punt_observe.logging import configure_logging
+from punt_observe.telemetry import open_telemetry
 from punt_observe.telemetry._diagnostics import warn
-import punt_observe.telemetry
 
+print(configure_logging("test", "daemon"), flush=True)
+first, second = open_telemetry("test"), open_telemetry("test")
 pid = os.fork()
 if pid == 0:
     warn("probe")
+    open_telemetry("test")
     os._exit(1 if hasattr(owner, name) else 0)
 assert os.waitpid(pid, 0)[1] == 0
 """
@@ -396,16 +399,11 @@ def test_a_missing_sdk_lock_is_named_once_where_the_sdk_should_have_it(
         text=True,
         timeout=30,
     )
-    parent = result.stdout.strip()
-    logged = [
-        line.split(" ", 1) for line in result.stderr.splitlines() if "Telemetry" in line
-    ]
-    named = [pid for pid, message in logged if name in message]
-    assert named == ([parent] if reported else [])
+    log = Path(result.stdout.strip()).read_text().splitlines()
+    # The SDK fork hook also complains about the lock this test removed.
+    assert sum(f"{name} is missing" in line for line in log) == int(reported)
     # The child's own drop warnings are not rate limited away.
-    assert [message for pid, message in logged if pid != parent] == [
-        "Telemetry dropped: probe"
-    ]
+    assert sum("Telemetry dropped: probe" in line for line in log) == 1
 
 
 def test_child_that_records_nothing_still_shuts_its_exporter_down(

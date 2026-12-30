@@ -10,7 +10,7 @@ import time
 from collections.abc import Callable, Sequence
 from contextlib import ExitStack, suppress
 from dataclasses import dataclass
-from functools import partial
+from functools import cache, partial
 from typing import Any, cast, final, override
 
 import opentelemetry.sdk.resources as sdk_resources
@@ -99,8 +99,14 @@ _sdk_locks = (
     _SdkLock(sdk_resources, "_service_instance_id_lock", (1, 43)),
 )
 for _sdk_lock in _sdk_locks:
-    _sdk_lock.report_if_missing()  # Now, not in the hook: a log handler may block.
     register(_sdk_lock)
+
+
+@cache
+def _report_missing_sdk_locks() -> None:
+    """Report once, when the application's logging is likely to be configured."""
+    for lock in _sdk_locks:
+        lock.report_if_missing()
 
 
 class _PrivateResource(Resource):
@@ -249,6 +255,7 @@ class Providers:
         self._exit_flush: ExitFlush | None = None
         self._shutdown_started = False
         self._metrics_lock = threading.Lock()
+        _report_missing_sdk_locks()  # Not in the fork hook: a log handler may block.
         with ExitStack() as cleanup:
             resource_attrs: dict[str, str | int] = {
                 "service.name": tool,

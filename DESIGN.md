@@ -125,7 +125,8 @@ two in the child:
   replaces it.
 
 A test fails if the SDK renames either. A lock missing from a version that should
-have it is named in one warning when `punt_observe.telemetry` is imported.
+have it is named in one warning when the process first opens telemetry, after the
+application has had the chance to configure logging.
 
 Not covered: a provider the host application builds before it imports
 `punt_observe.telemetry`. Its fork hook runs before ours, so it can still hang in `os.fork`
