@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 # pyright: reportPrivateUsage=false
+import importlib
 import json
 import logging
 import sqlite3
@@ -13,12 +14,6 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
-from opentelemetry.proto.collector.metrics.v1.metrics_service_pb2 import (
-    ExportMetricsServiceRequest,
-)
-from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import (
-    ExportTraceServiceRequest,
-)
 
 from punt_observe.telemetry import (
     CountAttr,
@@ -35,6 +30,7 @@ from punt_observe.telemetry import (
 
 _HIGHEST = 2**63 - 1
 _LOWEST = -(2**63)
+_PROTO = "opentelemetry.proto.collector"  # installed by the OTLP extra only
 
 
 @pytest.fixture(autouse=True)
@@ -78,7 +74,9 @@ class Collector:
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
 
     def take_metrics(self, body: bytes) -> None:
-        for resource in ExportMetricsServiceRequest.FromString(body).resource_metrics:
+        service = importlib.import_module(f"{_PROTO}.metrics.v1.metrics_service_pb2")
+        request = service.ExportMetricsServiceRequest.FromString(body)
+        for resource in request.resource_metrics:
             for scope in resource.scope_metrics:
                 for metric in scope.metrics:
                     for point in metric.sum.data_points:
@@ -93,7 +91,9 @@ class Collector:
                         self.counts.append(bucketed.count)
 
     def take_spans(self, body: bytes) -> None:
-        for resource in ExportTraceServiceRequest.FromString(body).resource_spans:
+        service = importlib.import_module(f"{_PROTO}.trace.v1.trace_service_pb2")
+        request = service.ExportTraceServiceRequest.FromString(body)
+        for resource in request.resource_spans:
             for scope in resource.scope_spans:
                 for span in scope.spans:
                     self.span_keys.append({a.key for a in span.attributes})
@@ -104,6 +104,7 @@ class Collector:
 
 @pytest.fixture
 def collector() -> Iterator[Collector]:
+    pytest.importorskip("opentelemetry.exporter.otlp.proto.http.trace_exporter")
     running = Collector()
     worker = threading.Thread(target=running.server.serve_forever, daemon=True)
     worker.start()
