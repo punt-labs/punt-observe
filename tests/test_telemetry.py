@@ -327,7 +327,7 @@ def test_exporter_failure_diagnostics_are_private_and_rate_limited(
     caplog: pytest.LogCaptureFixture,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(_diagnostics, "_last", float("-inf"))
+    monkeypatch.setattr(_diagnostics.limiter, "_last", float("-inf"))
     caplog.set_level(logging.WARNING)
     spans = InMemorySpanExporter()
     metrics_exporter = CapturingMetricExporter()

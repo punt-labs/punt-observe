@@ -26,12 +26,12 @@ from punt_observe.telemetry import (
 )
 from punt_observe.telemetry.providers import Providers
 
-exit_registry = cast(Any, _exit)
+exit_registry = cast(Any, _exit.registry)
 
 
 @pytest.fixture(autouse=True)
 def isolate_exit_phase(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(_exit, "_exiting", False, raising=False)
+    monkeypatch.setattr(_exit.registry, "_exiting", False, raising=False)
 
 
 def test_exit_waits_for_worker_registration(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -64,7 +64,7 @@ def test_exit_waits_for_worker_registration(monkeypatch: pytest.MonkeyPatch) -> 
             self.release()
 
     lock = ObservedLock()
-    monkeypatch.setattr(_exit, "_lock", lock)
+    monkeypatch.setattr(_exit.registry, "_lock", lock)
 
     def start(thread: threading.Thread) -> None:
         original_start(thread)
@@ -73,7 +73,7 @@ def test_exit_waits_for_worker_registration(monkeypatch: pytest.MonkeyPatch) -> 
             assert release.wait(5)
 
     def close() -> None:
-        exit_registry._shutdown_at_exit()
+        exit_registry.shutdown_at_exit()
         finished.set()
 
     monkeypatch.setattr(threading.Thread, "start", start)
@@ -106,7 +106,7 @@ def test_exit_waits_for_worker_registration(monkeypatch: pytest.MonkeyPatch) -> 
 
 
 def test_registration_after_exit_does_not_leave_a_waiting_worker() -> None:
-    exit_registry._shutdown_at_exit()
+    exit_registry.shutdown_at_exit()
     task = _exit.ExitFlush(lambda timeout: None)
     try:
         assert not cast(Any, task)._thread.is_alive()
@@ -230,8 +230,9 @@ if mode == "activate":
     t.count("exit.cli.count", 1)
 else:
     t.count("exit.cli.count", 1)
-    lock = {"fork": _fork._lock, "exit": _exit._lock,
-            "store": bundle.store._lock, "diagnostics": _diagnostics._lock}[mode]
+    lock = {"fork": _fork.registry._lock, "exit": _exit.registry._lock,
+            "store": bundle.store._lock,
+            "diagnostics": _diagnostics.limiter._lock}[mode]
     original = threading.Thread.start
     if mode == "diagnostics":
         def fail(self):
@@ -390,7 +391,7 @@ def test_exit_budget_is_shared_and_failures_do_not_skip_healthy_work(
     completed = _exit.ExitFlush(lambda timeout: healthy.set())
     try:
         started = time.monotonic()
-        exit_registry._shutdown_at_exit()
+        exit_registry.shutdown_at_exit()
         assert time.monotonic() - started < 0.5
         assert healthy.is_set()
         assert "SECRET_REJECTED_DATA" not in caplog.text
@@ -440,7 +441,7 @@ def test_no_exit_work_without_emission(
     telemetry = open_telemetry("exit", config=TelemetryConfig(enabled=enabled))
     try:
         assert exit_registry._pending == before
-        exit_registry._shutdown_at_exit()
+        exit_registry.shutdown_at_exit()
         assert not (tmp_path / ".punt-labs/exit/telemetry.db").exists() or enabled
     finally:
         telemetry.shutdown()
