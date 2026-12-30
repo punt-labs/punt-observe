@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import importlib
-from typing import Any, cast
+from typing import Any, Self, cast
 
 from opentelemetry.sdk.metrics import Counter, Histogram
 from opentelemetry.sdk.metrics.export import AggregationTemporality, MetricExporter
@@ -14,12 +14,23 @@ from punt_observe.telemetry._sdk import private_meter_options
 
 
 class _PrivateSession:
-    def __init__(self) -> None:
+    _session: Any
+    _connection_error: type[Exception]
+    _headers: dict[str, str]
+
+    def __new__(cls) -> Self:
+        self = super().__new__(cls)
         requests = importlib.import_module("requests")
         self._session = requests.Session()
         self._connection_error = requests.exceptions.ConnectionError
         self._session.trust_env = False
-        self.headers: dict[str, str] = {}
+        self._headers = {}
+        return self
+
+    @property
+    def headers(self) -> dict[str, str]:
+        """Take the headers some SDK versions add; none of them is ever sent."""
+        return self._headers
 
     def request(self, method: str, url: str, **kwargs: Any) -> Any:
         """Pin wire settings even when SDK versions merge ambient configuration."""

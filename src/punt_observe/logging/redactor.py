@@ -11,7 +11,7 @@ from collections import Counter
 from typing import ClassVar
 
 import punt_observe.logging.authority_mask as authority_mask
-from punt_observe.logging.log_form import LogForm
+from punt_observe.logging.log_form import log_form
 
 
 class Redaction:
@@ -343,4 +343,4 @@ class Redaction:
         path = match.group("path")
         if cls._FORM.fullmatch(path):
             return f"{match.group('scheme')}://{host}{path}"
-        return LogForm.of(match.group("scheme"), host, path)
+        return log_form(match.group("scheme"), host, path)

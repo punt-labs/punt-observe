@@ -51,7 +51,7 @@ class PrivateFileHandler(logging.Handler):
         self, path: Path, *, max_bytes: int = 5_242_880, backup_count: int = 5
     ) -> None:
         super().__init__()
-        self.sink = AtomicAppendLog(
+        self._sink = AtomicAppendLog(
             path, max_bytes=max_bytes, backup_count=backup_count
         )
 
@@ -62,6 +62,6 @@ class PrivateFileHandler(logging.Handler):
     def emit(self, record: logging.LogRecord) -> None:
         """Write one escaped physical line, including a bounded terminal newline."""
         try:
-            self.sink.append_redacted(self.format(record))
+            self._sink.append_redacted(self.format(record))
         except Exception:
             _report_failure()

@@ -46,7 +46,7 @@ def _writer(home: str, identity: int) -> None:
     configure_logging("test", "worker")
     for handler in logging.getLogger().handlers:
         if isinstance(handler, PrivateFileHandler):
-            handler.sink._max_bytes = 4096
+            handler._sink._max_bytes = 4096
     for i in range(25):
         logging.getLogger("test.writer").info(
             "writer=%d line=%d %s", identity, i, "x" * 48

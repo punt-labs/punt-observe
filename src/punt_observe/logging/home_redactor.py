@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import final, override
 
-from punt_observe.logging.home_paths import HomePaths
+from punt_observe.logging.home_paths import mask_home_paths
 from punt_observe.logging.redactor import Redaction
 
 
@@ -17,4 +17,4 @@ class LogRedactor(Redaction):
     @classmethod
     @override
     def _mask_home(cls, text: str) -> str:
-        return HomePaths.mask(text)
+        return mask_home_paths(text)

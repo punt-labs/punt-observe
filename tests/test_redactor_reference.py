@@ -351,9 +351,9 @@ class TestIdempotence:
         assert redacted(once) == once
 
     def test_the_log_form_of_a_url_is_one_token(self) -> None:
-        from punt_observe.logging.log_form import LogForm
+        from punt_observe.logging.log_form import log_form
 
-        shown = LogForm.of("https", "h.test", "/a/b")
+        shown = log_form("https", "h.test", "/a/b")
         assert shown == "https://h.test/…(segments=2)"
         assert len(shown.split()) == 1
 
