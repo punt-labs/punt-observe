@@ -21,6 +21,7 @@ from punt_observe.telemetry import (
     SizeAttr,
     open_telemetry,
 )
+from punt_observe.telemetry.schema import usable_measurement
 
 _INTEGERS = (IntAttr, CountAttr, SizeAttr, LengthAttr)
 _BUILT_INS: tuple[tuple[type, dict[str, object]], ...] = (
@@ -148,3 +149,45 @@ def test_telemetry_stays_off_for_a_caller_schema_type(
     telemetry = open_telemetry("test", [_caller_schema({})])
     telemetry.shutdown(5)
     assert caplog.messages == ["Telemetry dropped: initialization_failed"]
+
+
+class _EqualsAnything(type):
+    """A metaclass whose classes compare equal to every other class."""
+
+    @override
+    def __eq__(cls, other: object) -> bool:
+        return True
+
+    @override
+    def __hash__(cls) -> int:
+        return 0
+
+
+def _posing(kind: type, members: dict[str, Any]) -> Any:
+    return _EqualsAnything("Posing", (kind,), members)
+
+
+@pytest.mark.parametrize(("kind", "declared"), _BUILT_INS)
+def test_a_subclass_whose_type_equals_anything_is_refused(
+    kind: type, declared: dict[str, object]
+) -> None:
+    spec = _posing(kind, {"admit": _admit_anything})(**declared)
+    _refused({"a": spec})
+
+
+def _contains_anything(self: object, value: object) -> bool:
+    return True
+
+
+def test_enum_values_in_a_posing_container_are_refused() -> None:
+    values = _posing(tuple, {"__contains__": _contains_anything})(("ok",))
+    with pytest.raises(ValueError, match="invalid closed enum"):
+        EnumAttr(values)
+
+
+def test_a_posing_integer_is_not_admitted_as_a_duration() -> None:
+    assert DurationAttr().admit(_posing(int, {})(2**70)) is None
+
+
+def test_a_posing_integer_is_not_a_usable_measurement() -> None:
+    assert usable_measurement(_posing(int, {})(2**70)) is None

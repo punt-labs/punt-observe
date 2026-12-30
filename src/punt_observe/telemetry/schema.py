@@ -15,6 +15,11 @@ from punt_observe.telemetry._int64 import INT64
 _UNITS = ("1", "ms", "s", "By")
 
 
+def _is_exactly(value: object, *kinds: type) -> bool:
+    """Match the exact type by identity; `in` would consult a metaclass's __eq__."""
+    return any(type(value) is kind for kind in kinds)
+
+
 @dataclass(frozen=True, slots=True)
 class IdentifierHash:
     """Carry a shared-API-derived opaque identifier digest."""
@@ -47,7 +52,7 @@ class EnumAttr:
 
     def __post_init__(self) -> None:
         if (
-            type(self.values) not in (tuple, frozenset)
+            not _is_exactly(self.values, tuple, frozenset)
             or not self.values
             or any(
                 type(value) is not str or not re.fullmatch(r"[a-z][a-z0-9_-]*", value)
@@ -131,7 +136,7 @@ class DurationAttr:
 
     def admit(self, value: object) -> Value | None:
         """Return the value to export, or None to reject it."""
-        if type(value) not in (int, float) or not isinstance(value, int | float):
+        if not _is_exactly(value, int, float) or not isinstance(value, int | float):
             return None
         high = INT64[-1] if type(value) is int else sys.float_info.max
         return value if 0 <= value <= high else None
@@ -184,7 +189,7 @@ def usable_measurement(value: object) -> float | None:
     sum of such values could not take a later float. Summing in floating point
     can round away small later increments.
     """
-    if type(value) not in (int, float) or not isinstance(value, int | float):
+    if not _is_exactly(value, int, float) or not isinstance(value, int | float):
         return None
     if not 0 <= value <= sys.float_info.max:
         return None
@@ -250,7 +255,7 @@ class SignalSchema:
     def _require_attribute(self, key: str, spec: AttributeSpec) -> None:
         if not re.fullmatch(r"[a-z][a-z0-9_]*", key):
             raise ValueError("invalid attribute name")
-        if type(cast(object, spec)) not in _ATTRIBUTE_TYPES:
+        if not _is_exactly(spec, *_ATTRIBUTE_TYPES):
             raise ValueError("unknown attribute specification")
         if isinstance(spec, IntAttr):
             spec.require_valid()

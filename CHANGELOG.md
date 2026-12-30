@@ -16,6 +16,9 @@
 - Refuse subclasses of `SignalSchema`: `SchemaRegistry` raises `ValueError`, and
   `open_telemetry` given one leaves telemetry off with an
   `initialization_failed` warning.
+- Match exact types by identity: a class whose metaclass compares equal to
+  everything no longer passes as a built-in attribute type, enum container or
+  number.
 - Count each measurement once across `fork`: a child no longer exports the
   counter and histogram points its parent had not yet written.
 - Fix forked processes: a grandchild's `fork` no longer deadlocks, a failed
