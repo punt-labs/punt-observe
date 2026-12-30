@@ -13,7 +13,15 @@ dependencies = ["opentelemetry-api>=1.39,<2", "opentelemetry-sdk>=1.39,<2"]
 otlp = ["opentelemetry-exporter-otlp-proto-http>=1.39,<2"]
 
 [dependency-groups]
-dev = ["pytest>=8,<10", "pytest-cov>=6,<8", "hypothesis>=6,<7", "ruff>=0.11", "mypy>=1.15", "pyright>=1.1"]
+dev = [
+    "pytest>=8,<10",
+    "pytest-cov>=6,<8",
+    "hypothesis>=6,<7",
+    "ruff>=0.11",
+    "mypy>=1.15",
+    "pyright>=1.1",
+    "punt-oo-ratchet==0.18.0",
+]
 
 [build-system]
 requires = ["uv_build>=0.9.14,<0.14"]
@@ -43,6 +51,64 @@ include = ["src", "tests"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.oo-ratchet.layers]
+entry = [
+    "punt_observe",
+    "punt_observe.logging",
+    "punt_observe.logging.config",
+    "punt_observe.telemetry",
+    "punt_observe.telemetry.api",
+]
+adapters = [
+    "punt_observe._private_fs",
+    "punt_observe.logging.append_log",
+    "punt_observe.logging.formatter",
+    "punt_observe.logging.handler",
+    "punt_observe.logging.home_paths",
+    "punt_observe.logging.redactor",
+    "punt_observe.telemetry._diagnostics",
+    "punt_observe.telemetry._exit",
+    "punt_observe.telemetry._fork",
+    "punt_observe.telemetry._pruning",
+    "punt_observe.telemetry._sdk",
+    "punt_observe.telemetry.config",
+    "punt_observe.telemetry.otlp",
+    "punt_observe.telemetry.providers",
+    "punt_observe.telemetry.salt",
+    "punt_observe.telemetry.sqlite_exporter",
+]
+application = []
+domain = [
+    "punt_observe.logging.authority_mask",
+    "punt_observe.logging.log_form",
+    "punt_observe.logging.sanitize",
+    "punt_observe.telemetry._hash_provenance",
+    "punt_observe.telemetry.schema",
+]
+
+[tool.oo-ratchet.goal.layers]
+mode = "advise"
+allow = 0
+
+[tool.oo-ratchet.goal.design]
+mode = "advise"
+allow = 15
+
+[tool.oo-ratchet.goal.oo]
+mode = "advise"
+allow = 28
+
+[tool.oo-ratchet.goal.coupling]
+mode = "advise"
+allow = 5
+
+[tool.oo-ratchet.goal.suppressions]
+mode = "advise"
+allow = 1
+
+[tool.oo-ratchet.goal.design-advisory]
+allow = 11
 
 [tool.coverage.run]
 source = ["punt_observe"]

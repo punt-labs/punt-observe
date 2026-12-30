@@ -32,7 +32,40 @@ docs: ## Lint Markdown documentation (requires markdownlint-cli2 or npx)
 		npx --yes markdownlint-cli2 "**/*.md"; \
 	fi
 
-check: lint type test ## Run all quality gates
+check: lint type test check-oo check-coupling check-suppressions check-layers check-goal ## Run all quality gates
+
+# Ratchet gates: no metric may get worse. CI passes --base-ref to compare with
+# the merge base.
+SRC := src/punt_observe/
+OO_BASE ?=
+COUPLING_BASE ?=
+SUPPRESSION_BASE ?=
+LAYERS_BASE ?=
+GOAL_BASE ?=
+
+check-oo: ## OO must-improve ratchet
+	uv run oo-ratchet oo check $(SRC) $(OO_BASE)
+
+check-coupling: ## Coupling and cohesion regression gate
+	uv run oo-ratchet coupling check $(SRC) $(COUPLING_BASE)
+
+check-suppressions: ## Suppression-count regression gate
+	uv run oo-ratchet suppressions check $(SRC) $(SUPPRESSION_BASE)
+
+check-layers: ## Layer-import ratchet
+	uv run oo-ratchet layers check $(SRC) $(LAYERS_BASE)
+
+check-goal: ## Gap counts against the goal in pyproject.toml
+	uv run oo-ratchet goal show $(SRC) $(GOAL_BASE)
+
+update-oo: ## Record improved OO scores (OO_BASE)
+	uv run oo-ratchet oo update $(SRC) $(OO_BASE)
+
+update-coupling: ## Record improved coupling scores (COUPLING_BASE)
+	uv run oo-ratchet coupling update $(SRC) $(COUPLING_BASE)
+
+update-suppressions: ## Record the suppression counts
+	uv run oo-ratchet suppressions update $(SRC)
 
 format: ## Format and fix lint
 	uv run ruff format .

@@ -30,6 +30,13 @@ applies here, plus active deviations.
 runner queue time). Both `ubuntu-latest` and `macos-latest` run in parallel with
 `fail-fast: false`.
 
+## Ratchet gates
+
+`make check` runs the `oo-ratchet` gates for object design, coupling, lint and
+type suppressions, and layer imports, plus the gap counts in
+`[tool.oo-ratchet.goal]`. On a PR, CI also compares each gate with the merge
+base, so no score may get worse.
+
 ## Required status checks
 
 The `main` branch protection ruleset requires two checks with no path filters:

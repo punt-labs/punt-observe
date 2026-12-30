@@ -30,6 +30,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0  # the ratchets read the baseline at the merge base
           persist-credentials: false
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
@@ -37,6 +38,21 @@ jobs:
           enable-cache: true
       - run: uv sync --frozen --no-build
       - run: make check
+      - name: Ratchets against the merge base
+        if: github.event_name == 'pull_request'
+        env:
+          HEAD_REF: ${{ github.head_ref }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          BASE="$(git merge-base "origin/${BASE_REF}" HEAD)"
+          OO_ARGS="--base-ref ${BASE} --require-base"
+          case "${HEAD_REF}" in
+            release/*|post-release/*) OO_ARGS="${OO_ARGS} --allow-no-improvement" ;;
+          esac
+          make check-oo OO_BASE="${OO_ARGS}"
+          make check-coupling COUPLING_BASE="--base-ref ${BASE} --require-base"
+          make check-suppressions SUPPRESSION_BASE="--base-ref ${BASE} --require-base"
+          make check-layers LAYERS_BASE="--base-ref ${BASE} --require-base"
       - run: make build
       - name: Smoke test installed PR wheel
         run: |

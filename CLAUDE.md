@@ -5,7 +5,12 @@ POSIX only (Linux and macOS). Follow punt-kit standards.
 
 ## Quality gate
 
-Run `make check` (lint, strict mypy + pyright, tests). `make build` validates
+Run `make check` (lint, strict mypy + pyright, tests, oo-ratchet gates).
+
+Keep the `domain` ring in `[tool.oo-ratchet.layers]` as large as possible and the
+other rings small: when refactoring, move decisions that need no IO into it.
+
+`make build` validates
 wheel and sdist, `make smoke` verifies an installed wheel, `make coverage`
 reports line and branch coverage, and `make docs` runs markdownlint. Use `uv`,
 the committed lockfile and `src/` layout. See [TESTING.md](TESTING.md) for CI
@@ -26,3 +31,4 @@ Public API docstrings follow PEP 257 and Google style; module docstrings everywh
 ## Tracking
 
 Linear team **PL** is the tracker of record. Do not initialize a separate tracker.
+@.punt-labs/oo-ratchet/CLAUDE.md
