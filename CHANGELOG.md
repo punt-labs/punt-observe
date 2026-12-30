@@ -13,6 +13,9 @@
   any attribute spec that is not exactly one of the built-in types, subclasses
   included. The built-in classes are marked `@final`, except `IntAttr`, which
   `CountAttr`, `SizeAttr` and `LengthAttr` extend.
+- Refuse subclasses of `SignalSchema`: `SchemaRegistry` raises `ValueError`, and
+  `open_telemetry` given one leaves telemetry off with an
+  `initialization_failed` warning.
 - Count each measurement once across `fork`: a child no longer exports the
   counter and histogram points its parent had not yet written.
 - Fix forked processes: a grandchild's `fork` no longer deadlocks, a failed

@@ -208,6 +208,7 @@ _ATTRIBUTE_TYPES = (
 )
 
 
+@final
 @dataclass(frozen=True, slots=True)
 class SignalSchema:
     """Declare a versioned signal and its attribute allowlist.
@@ -256,9 +257,16 @@ class SignalSchema:
 
 
 class SchemaRegistry:
-    """Resolve registered versions and reject all undeclared attributes."""
+    """Resolve registered versions and reject all undeclared attributes.
+
+    Raises:
+        ValueError: A schema is not exactly a SignalSchema, or is declared twice.
+    """
 
     def __init__(self, schemas: tuple[SignalSchema, ...] | list[SignalSchema]) -> None:
+        schemas = tuple(schemas)  # keep exactly what was validated
+        if any(type(cast(object, s)) is not SignalSchema for s in schemas):
+            raise ValueError("unknown schema type")
         self._schemas = {(s.name, s.version): s for s in schemas}
         if len(self._schemas) != len(schemas):
             raise ValueError("duplicate schema")

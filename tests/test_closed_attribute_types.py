@@ -1,7 +1,8 @@
-"""SignalSchema accepts the built-in attribute types and no others."""
+"""Schemas and their attributes are the built-in types and no others."""
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Iterator, Mapping
 from typing import Any, override
 
@@ -15,8 +16,10 @@ from punt_observe.telemetry import (
     HashAttr,
     IntAttr,
     LengthAttr,
+    SchemaRegistry,
     SignalSchema,
     SizeAttr,
+    open_telemetry,
 )
 
 _INTEGERS = (IntAttr, CountAttr, SizeAttr, LengthAttr)
@@ -100,3 +103,48 @@ class _Swapping(Mapping[str, Any]):
 def test_the_schema_keeps_the_specs_it_validated() -> None:
     schema = SignalSchema("test.cli.run", 1, "span", _Swapping())
     assert type(schema.attributes["a"]) is IntAttr
+
+
+def _skip_validation(self: object) -> None:
+    return None
+
+
+def _caller_schema(members: dict[str, Any]) -> Any:
+    return type("Caller", (SignalSchema,), members)("test.cli.run", 1, "span")
+
+
+@pytest.mark.parametrize(
+    "members", [{}, {"__post_init__": _skip_validation}], ids=["plain", "unchecked"]
+)
+def test_the_registry_refuses_a_subclass_of_signal_schema(
+    members: dict[str, Any],
+) -> None:
+    with pytest.raises(ValueError, match="unknown schema type"):
+        SchemaRegistry([_caller_schema(members)])
+
+
+class _SwappingList(list[SignalSchema]):
+    """Yield built-in schemas once, then a subclass."""
+
+    _reads = 0
+
+    @override
+    def __iter__(self) -> Iterator[SignalSchema]:
+        self._reads += 1
+        if self._reads == 1:
+            return super().__iter__()
+        return iter([_caller_schema({})])
+
+
+def test_the_registry_keeps_the_schemas_it_validated() -> None:
+    schemas = _SwappingList([SignalSchema("test.cli.run", 1, "span")])
+    assert type(SchemaRegistry(schemas).get("test.cli.run", 1)) is SignalSchema
+
+
+def test_telemetry_stays_off_for_a_caller_schema_type(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.WARNING)
+    telemetry = open_telemetry("test", [_caller_schema({})])
+    telemetry.shutdown(5)
+    assert caplog.messages == ["Telemetry dropped: initialization_failed"]

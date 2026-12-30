@@ -19,6 +19,8 @@ Rejected events are dropped and reported with fixed, rate-limited reason codes.
 The set of attribute types is closed: SignalSchema accepts only the built-in
 classes, matched by exact type, and refuses subclasses at declaration. A
 caller-defined type could override validation and let free text reach OTel.
+SchemaRegistry likewise accepts only SignalSchema itself, because a subclass
+could skip the checks made at declaration.
 Integer attributes past signed 64 bits are refused, although SQLite could store
 them, because OTLP cannot carry them. Metric totals past that range export as
 floating point, so one large total does not lose its batch.
