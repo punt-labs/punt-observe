@@ -10,6 +10,7 @@ from types import MappingProxyType
 from typing import ClassVar, Literal, cast, final
 
 from punt_observe.telemetry._hash_provenance import HASH_TOKEN
+from punt_observe.telemetry._int64 import INT64
 
 _UNITS = ("1", "ms", "s", "By")
 
@@ -72,7 +73,7 @@ class BoolAttr:
 
 @dataclass(frozen=True, slots=True)
 class IntAttr:
-    """Allow an integer within inclusive bounds and declared units."""
+    """Allow a signed 64-bit integer within inclusive bounds and declared units."""
 
     unit: str = "1"
     min: int | None = None
@@ -101,9 +102,9 @@ class IntAttr:
         """Return the value to export, or None to reject it."""
         if type(value) is not int:
             return None
-        if self.min is not None and value < self.min:
-            return None
-        return None if self.max is not None and value > self.max else value
+        low = INT64[0] if self.min is None else max(self.min, INT64[0])
+        high = INT64[-1] if self.max is None else min(self.max, INT64[-1])
+        return value if low <= value <= high else None
 
 
 @final
@@ -195,7 +196,7 @@ class SignalSchema:
         if (
             not re.fullmatch(r"[a-z][a-z0-9-]{0,63}\.[a-z_]+\.[a-z_]+", self.name)
             or type(self.version) is not int
-            or self.version < 1
+            or self.version not in range(1, INT64.stop)
             or self.kind not in ("span", "event", "counter", "histogram")
         ):
             raise ValueError("invalid signal schema")

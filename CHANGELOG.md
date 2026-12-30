@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Keep a whole export batch when an integer passes signed 64 bits: metric totals
+  that wide are exported as floating point, and integer attributes and schema
+  versions past the range are refused, so their values no longer reach logs.
 - Report an integer too large for a float, given as a duration or a
   measurement, as out of range instead of as an internal telemetry failure.
 - Move internal telemetry names: the public classes and `open_telemetry` are

@@ -88,6 +88,7 @@ domain = [
     "punt_observe.logging.redactor",
     "punt_observe.logging.sanitize",
     "punt_observe.telemetry._hash_provenance",
+    "punt_observe.telemetry._int64",
     "punt_observe.telemetry.config",
     "punt_observe.telemetry.schema",
 ]

@@ -39,7 +39,7 @@ from punt_observe.telemetry._diagnostics import warn
 from punt_observe.telemetry._exit import ExitFlush
 from punt_observe.telemetry._fork import register, unregister
 from punt_observe.telemetry._pruning import PeriodicPruner
-from punt_observe.telemetry._sdk import private_meter_options
+from punt_observe.telemetry._sdk import fit_totals, private_meter_options
 from punt_observe.telemetry.config import ExporterFactory, TelemetryConfig
 from punt_observe.telemetry.schema import Value
 from punt_observe.telemetry.sqlite_exporter import (
@@ -116,7 +116,9 @@ class _DeltaMetricExporter(MetricExporter):
         try:
             if (
                 cast(Any, self._exporter).export(
-                    metrics_data, timeout_millis=timeout_millis, **kwargs
+                    fit_totals(metrics_data),
+                    timeout_millis=timeout_millis,
+                    **kwargs,
                 )
                 is MetricExportResult.SUCCESS
             ):
