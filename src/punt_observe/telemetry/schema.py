@@ -7,7 +7,7 @@ import sys
 from collections.abc import Mapping
 from dataclasses import InitVar, dataclass, field
 from types import MappingProxyType
-from typing import ClassVar, Literal, cast, final
+from typing import Any, ClassVar, Literal, cast, final
 
 from punt_observe.telemetry._hash_provenance import HASH_TOKEN
 from punt_observe.telemetry._int64 import INT64
@@ -187,18 +187,11 @@ def usable_measurement(value: object) -> float | None:
     return float(value) if type(value) is int and value not in INT64 else value
 
 
-def _carried(spec: AttributeSpec, admitted: Value | None) -> Value | None:
-    """Hold an integer attribute to a plain signed 64-bit integer.
-
-    A consumer subclass may override admit, so its result is not trusted.
-    int.__int__ reads the true value of an int subclass.
-    """
-    if not isinstance(spec, IntAttr):
-        return admitted
-    if not isinstance(admitted, int):
-        return None
-    plain = int.__int__(admitted)
-    return plain if plain in INT64 else None
+def _admitted(spec: AttributeSpec, value: object) -> Value | None:
+    """Apply the built-in class's admit, so a subclass override changes nothing."""
+    built_ins = (EnumAttr, BoolAttr, IntAttr, DurationAttr, HashAttr)
+    built_in = next(kind for kind in type(spec).__mro__ if kind in built_ins)
+    return cast("Value | None", cast(Any, built_in).admit(spec, value))
 
 
 type AttributeSpec = EnumAttr | BoolAttr | IntAttr | DurationAttr | HashAttr
@@ -277,7 +270,7 @@ class SchemaRegistry:
             spec = schema.attributes.get(key)
             if spec is None:
                 return "unknown_attribute"
-            admitted = _carried(spec, spec.admit(value))
+            admitted = _admitted(spec, value)
             if admitted is None:
                 return (
                     "wrong_hash"

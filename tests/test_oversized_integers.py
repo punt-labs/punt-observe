@@ -11,7 +11,7 @@ import threading
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import cast
+from typing import Any
 
 import pytest
 from opentelemetry.proto.collector.metrics.v1.metrics_service_pb2 import (
@@ -22,8 +22,11 @@ from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import (
 )
 
 from punt_observe.telemetry import (
+    BoolAttr,
     CountAttr,
     DurationAttr,
+    EnumAttr,
+    HashAttr,
     IntAttr,
     LengthAttr,
     SchemaRegistry,
@@ -386,36 +389,39 @@ def test_otlp_never_sees_a_wide_integer_from_a_consumer_attribute(
     assert caplog.messages == ["Telemetry dropped: wrong_type_or_range"]
 
 
-def _returning(result: object) -> IntAttr:
-    class Returning(IntAttr):
-        def admit(self, value: object) -> int | None:
-            return cast(int, result)
+def _overriding(kind: type, result: object, **declared: object) -> Any:
+    def admit(self: object, value: object) -> object:
+        return result
 
-    return Returning()
+    return type("Overriding", (kind,), {"admit": admit})(**declared)
 
 
-@pytest.mark.parametrize("result", ["caller text", 1.5], ids=["str", "float"])
-def test_an_integer_attribute_never_exports_another_type(
-    result: object, tmp_path: Path, caplog: pytest.LogCaptureFixture
+_TEXT = "caller text"
+_REFUSED = "wrong_type_or_range"
+
+
+@pytest.mark.parametrize(
+    ("spec", "value", "expected"),
+    [
+        (_overriding(IntAttr, _TEXT), 5, {"a": 5}),
+        (_overriding(IntAttr, _TEXT), _TEXT, _REFUSED),
+        (_overriding(IntAttr, _TEXT), 1.5, _REFUSED),
+        (_overriding(IntAttr, _TEXT), _Wide(5), _REFUSED),
+        (_overriding(IntAttr, 10**6, max=5), "not an int", _REFUSED),
+        (_overriding(IntAttr, 10**6, max=5), 3, {"a": 3}),
+        (_overriding(IntAttr, 10**6, max=5), 9, _REFUSED),
+        (_overriding(CountAttr, _TEXT), -1, _REFUSED),
+        (_overriding(BoolAttr, _TEXT), True, {"a": True}),
+        (_overriding(BoolAttr, _TEXT), _TEXT, _REFUSED),
+        (_overriding(EnumAttr, _TEXT, values=("ok",)), "ok", {"a": "ok"}),
+        (_overriding(EnumAttr, _TEXT, values=("ok",)), "no", _REFUSED),
+        (_overriding(DurationAttr, _TEXT), 5, {"a": 5}),
+        (_overriding(DurationAttr, _TEXT), -1, _REFUSED),
+        (_overriding(HashAttr, _TEXT), "raw id", "wrong_hash"),
+    ],
+)
+def test_a_consumer_override_of_admit_is_ignored(
+    spec: Any, value: object, expected: object
 ) -> None:
-    caplog.set_level(logging.WARNING)
-    schema = SignalSchema("test.cli.run", 1, "span", {"big": _returning(result)})
-    telemetry = open_telemetry("test", [schema])
-    with telemetry.span("test.cli.run", 1, big=5):
-        pass
-    telemetry.shutdown(5)
-    database = sqlite3.connect(tmp_path / ".punt-labs/test/telemetry.db")
-    try:
-        rows = database.execute("SELECT attributes FROM spans").fetchall()
-    finally:
-        database.close()
-    assert rows == []
-    assert caplog.messages == ["Telemetry dropped: wrong_type_or_range"]
-
-
-def test_an_integer_attribute_exports_a_plain_int() -> None:
-    spec = _returning(_Wide(5))
-    registry = SchemaRegistry([SignalSchema("test.cli.run", 1, "span", {"big": spec})])
-    admitted = registry.validate("test.cli.run", 1, {"big": 5})
-    assert isinstance(admitted, dict)
-    assert type(admitted["big"]) is int
+    registry = SchemaRegistry([SignalSchema("test.cli.run", 1, "span", {"a": spec})])
+    assert registry.validate("test.cli.run", 1, {"a": value}) == expected

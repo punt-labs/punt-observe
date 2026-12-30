@@ -20,3 +20,6 @@
 {"ts":"2026-12-30T04:29:45Z","commit":"fbce905","source":null,"files_scored":32,"files_improved":0,"files_regressed":0,"verdict":"pass","deltas":{"src/punt_observe/telemetry/schema.py":{"max_complexity":[8.0,6.0],"complexity_excess":[3.87,2.73],"module_size":[181.0,183.0]}},"removed":[]}
 {"ts":"2026-12-30T04:33:39Z","commit":"8ce1e2d","source":null,"files_scored":32,"files_improved":0,"files_regressed":0,"verdict":"pass","deltas":{},"removed":[]}
 {"ts":"2026-12-30T04:39:22Z","commit":"766c14d","source":null,"files_scored":32,"files_improved":0,"files_regressed":0,"verdict":"pass","deltas":{"src/punt_observe/telemetry/schema.py":{"complexity_excess":[2.73,2.69],"module_size":[183.0,186.0]}},"removed":[]}
+{"ts":"2026-12-30T04:42:11Z","commit":"d943fcc","source":null,"files_scored":32,"files_improved":0,"files_regressed":0,"verdict":"pass","deltas":{"src/punt_observe/telemetry/schema.py":{"complexity_excess":[2.69,2.73],"module_size":[186.0,183.0]}},"removed":[]}
+{"ts":"2026-12-30T04:42:14Z","commit":"d943fcc","source":null,"files_scored":32,"files_improved":0,"files_regressed":0,"verdict":"pass","deltas":{},"removed":[]}
+{"ts":"2026-12-30T04:42:21Z","commit":"d943fcc","source":null,"files_scored":32,"files_improved":0,"files_regressed":0,"verdict":"pass","deltas":{},"removed":[]}
