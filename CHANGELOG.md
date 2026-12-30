@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Breaking for subclasses only: `LogRedactor` is now an object, not a class, so
+  it can no longer be subclassed or used as a type. Calls such as
+  `LogRedactor.settle(text)` are unchanged. `Telemetry` takes its arguments in
+  `__new__`, so a subclass that passes them to `super().__init__` now fails.
 - Keep a whole export batch when an integer passes signed 64 bits: metric totals
   that wide are exported as floating point. Integer attributes, including integer
   durations, and schema versions past the range are refused, so a refused

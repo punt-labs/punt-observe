@@ -16,3 +16,4 @@
 {"ts":"2026-12-30T20:03:02Z","commit":"803c360","source":null,"files_scored":32,"files_improved":1,"files_regressed":0,"verdict":"pass","reason":null,"deltas":{"src/punt_observe/logging/handler.py":{"max_lcom":[1.0,0.0],"avg_lcom":[0.666,0.0]}}}
 {"ts":"2026-12-30T20:05:47Z","commit":"12b930e","source":null,"files_scored":32,"files_improved":0,"files_regressed":0,"verdict":"pass","reason":null,"deltas":{}}
 {"ts":"2026-12-30T20:08:41Z","commit":"75fd3ec","source":null,"files_scored":31,"files_improved":0,"files_regressed":0,"verdict":"pass","reason":null,"deltas":{"src/punt_observe/logging/redactor.py":{"efferent_coupling":[2.0,1.0]}},"removed":["src/punt_observe/logging/log_form.py"]}
+{"ts":"2026-12-30T20:13:37Z","commit":"de9769e","source":null,"files_scored":31,"files_improved":0,"files_regressed":0,"verdict":"pass","reason":null,"deltas":{"src/punt_observe/logging/home_redactor.py":{"public_names":[1.0,0.0]}}}
