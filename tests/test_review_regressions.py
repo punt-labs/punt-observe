@@ -9,7 +9,7 @@ import stat
 from collections.abc import Iterator
 from dataclasses import replace
 from pathlib import Path
-from typing import SupportsIndex
+from typing import Any, SupportsIndex, cast
 from unittest.mock import patch
 
 import pytest
@@ -197,7 +197,7 @@ def test_span_and_events_rollback_together(tmp_path: Path) -> None:
         telemetry.event("test.cli.used", 1)
     telemetry.shutdown(5)
     store = SQLiteStore(tmp_path / "atomic.db", 90, {})
-    conn = sqlite3.connect(store.path)
+    conn = sqlite3.connect(cast(Any, store)._path)
     conn.execute(
         "CREATE TRIGGER reject_events BEFORE INSERT ON span_events "
         "BEGIN SELECT RAISE(ABORT, 'failure'); END"

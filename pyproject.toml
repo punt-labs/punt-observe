@@ -102,11 +102,11 @@ allow = 4
 
 [tool.oo-ratchet.goal.oo]
 mode = "advise"
-allow = 17
+allow = 14
 
 [tool.oo-ratchet.goal.coupling]
 mode = "advise"
-allow = 2
+allow = 1
 
 [tool.oo-ratchet.goal.suppressions]
 mode = "advise"

@@ -145,7 +145,7 @@ def test_configure_logging_tolerates_peer_rotation_between_secure_opens(
 
 def test_incremental_vacuum_reclaims_entire_freelist(tmp_path: Path) -> None:
     store = SQLiteStore(tmp_path / "vacuum.db", 90, {})
-    conn = sqlite3.connect(store.path)
+    conn = sqlite3.connect(cast(Any, store)._path)
     try:
         conn.execute("CREATE TABLE scratch (data BLOB)")
         conn.execute("INSERT INTO scratch VALUES (zeroblob(2000000))")

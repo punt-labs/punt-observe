@@ -213,7 +213,7 @@
     "efferent_coupling": 2.0,
     "public_names": 3.0,
     "circular_imports": 0.0,
-    "max_lcom": 0.833,
-    "avg_lcom": 0.515
+    "max_lcom": 0.044,
+    "avg_lcom": 0.044
   }
 }

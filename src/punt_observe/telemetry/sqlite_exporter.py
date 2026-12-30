@@ -7,8 +7,9 @@ import sqlite3
 import threading
 import time
 from collections.abc import Sequence
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, ClassVar
+from typing import Any, ClassVar, Self
 
 from opentelemetry.sdk.metrics.export import (
     MetricExporter,
@@ -57,26 +58,34 @@ class SQLiteStore:
     # would act on the parent's database.
     _inherited: ClassVar[list[sqlite3.Connection]] = []
 
-    def __init__(
-        self, path: Path, retention_days: int, resource: dict[str, str | int]
-    ) -> None:
+    _path: Path
+    _retention_days: int
+    _lock: threading.Lock
+    _last_prune: float
+    _closed: bool
+    _conn: sqlite3.Connection | None
+
+    def __new__(
+        cls, path: Path, retention_days: int, resource: dict[str, str | int]
+    ) -> Self:
+        """Open, secure and prepare the store, closing it if setup fails."""
+        self = super().__new__(cls)
         if type(retention_days) is not int or not 1 <= retention_days <= 3650:
             raise ValueError("invalid retention")
-        self.path = path
-        self.retention_days = retention_days
+        self._path = path
+        self._retention_days = retention_days
         self._lock = threading.Lock()
         self._last_prune = 0.0
         self._closed = False
         PrivatePaths(path).secure()
         self._secure_sidecars()
-        self._conn: sqlite3.Connection | None = sqlite3.connect(
-            path, timeout=2, check_same_thread=False
-        )
+        self._conn = sqlite3.connect(path, timeout=2, check_same_thread=False)
         try:
             self._set_up(resource)
         except BaseException:
             self._connection().close()
             raise
+        return self
 
     def _initialize(self, resource: dict[str, str | int]) -> None:
         """Create or check the schema; safe to repeat after a lock error."""
@@ -122,7 +131,7 @@ class SQLiteStore:
     def _secure_sidecars(self) -> None:
         """Secure existing sidecars before SQLite acquires their POSIX locks."""
         for suffix in ("-wal", "-shm", "-journal"):
-            path = self.path.with_name(self.path.name + suffix)
+            path = self._path.with_name(self._path.name + suffix)
             if path.exists() or path.is_symlink():
                 PrivatePaths(path).secure()
 
@@ -136,12 +145,12 @@ class SQLiteStore:
 
     def _connection(self) -> sqlite3.Connection:
         if self._conn is None:
-            self._conn = sqlite3.connect(self.path, timeout=2, check_same_thread=False)
+            self._conn = sqlite3.connect(self._path, timeout=2, check_same_thread=False)
         return self._conn
 
     def prune(self) -> None:
         """Delete expired signals and reclaim free pages incrementally."""
-        cutoff = time.time_ns() - self.retention_days * 86_400 * 1_000_000_000
+        cutoff = time.time_ns() - self._retention_days * 86_400 * 1_000_000_000
         with self._lock:
             if self._closed:
                 return
@@ -199,11 +208,11 @@ def _attributes(attrs: Any) -> tuple[int, str]:
     return version, json.dumps(values, sort_keys=True)
 
 
+@dataclass(eq=False)
 class SQLiteSpanExporter(SpanExporter):
     """Persist span identities, events and typed attributes without content."""
 
-    def __init__(self, store: SQLiteStore) -> None:
-        self.store = store
+    _store: SQLiteStore
 
     def export(self, spans: Sequence[ReadableSpan]) -> SpanExportResult:
         """Persist a batch or return FAILURE without propagating errors."""
@@ -233,7 +242,7 @@ class SQLiteSpanExporter(SpanExporter):
                 for event in span.events:
                     eversion, eattrs = _attributes(event.attributes)
                     events.append((sid, event.name, eversion, event.timestamp, eattrs))
-            success = self.store.write_batch(
+            success = self._store.write_batch(
                 [
                     ("INSERT INTO spans VALUES (?,?,?,?,?,?,?,?,?,?)", rows),
                     ("INSERT INTO span_events VALUES (?,?,?,?,?)", events),
@@ -248,12 +257,14 @@ class SQLiteSpanExporter(SpanExporter):
         """Leave shared store ownership with the provider bundle."""
 
 
+@dataclass(eq=False)
 class SQLiteMetricExporter(MetricExporter):
     """Persist counter and histogram points from the private meter provider."""
 
-    def __init__(self, store: SQLiteStore) -> None:
+    _store: SQLiteStore
+
+    def __post_init__(self) -> None:
         super().__init__()
-        self.store = store
 
     def export(
         self,
@@ -284,7 +295,7 @@ class SQLiteMetricExporter(MetricExporter):
                                     attrs,
                                 )
                             )
-            ok = self.store.write(
+            ok = self._store.write(
                 "INSERT INTO metric_points VALUES (?,?,?,?,?,?,?,?,?,?)", rows
             )
             return MetricExportResult.SUCCESS if ok else MetricExportResult.FAILURE
