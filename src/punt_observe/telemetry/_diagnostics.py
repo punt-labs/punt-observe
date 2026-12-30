@@ -39,6 +39,6 @@ class _DiagnosticLimiter:
             logger.warning("Telemetry dropped: %s", reason)
 
 
-limiter = _DiagnosticLimiter()
-reset_after_fork = limiter.reset_after_fork
-warn = limiter.warn
+_limiter = _DiagnosticLimiter()
+reset_after_fork = _limiter.reset_after_fork
+warn = _limiter.warn

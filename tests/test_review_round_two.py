@@ -203,7 +203,7 @@ def test_committed_writes_succeed_when_pruning_fails(tmp_path: Path) -> None:
                 side_effect=sqlite3.OperationalError("SECRET prune failure"),
             ),
             patch.object(store, "_last_prune", time.monotonic() - 3601),
-            patch("punt_observe.telemetry._diagnostics.limiter._last", float("-inf")),
+            patch("punt_observe.telemetry._diagnostics._limiter._last", float("-inf")),
             patch("punt_observe.telemetry._diagnostics.logger.warning") as warning,
         ):
             result = store.write("INSERT INTO meta VALUES (?,?)", [("first", "1")])

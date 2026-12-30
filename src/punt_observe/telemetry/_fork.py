@@ -50,7 +50,7 @@ class _ForkRegistry:
                 warn("fork_reset_failed")
 
 
-registry = _ForkRegistry()
-register = registry.register
-unregister = registry.unregister
-os.register_at_fork(after_in_child=registry.after_fork)
+_registry = _ForkRegistry()
+register = _registry.register
+unregister = _registry.unregister
+os.register_at_fork(after_in_child=_registry.after_fork)

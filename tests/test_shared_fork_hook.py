@@ -117,7 +117,7 @@ def test_fork_reset_failure_does_not_skip_other_live_instances(
     _fork.register(failing)
     _fork.register(healthy)
     try:
-        _fork.registry.after_fork()
+        cast(Any, _fork)._registry.after_fork()
         assert healthy.resets == 1
         assert [r.getMessage() for r in caplog.records] == [
             "Telemetry dropped: fork_reset_failed"
