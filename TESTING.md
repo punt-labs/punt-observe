@@ -26,11 +26,11 @@ applies here, plus active deviations.
 | Post-release | `release.yml`: `published-smoke` (Linux + macOS) after `pypi` | `ubuntu-latest`, `macos-latest` | <2 min per run (5 min timeout including PyPI CDN propagation retries) | Fails release verification; cannot undo publication |
 
 **Slowest required PR leg:** `check (macos-latest)` (~40–60 s wall clock for
-`uv sync --frozen --extra otlp`, `make check`, `make build`, and `make smoke`, excluding
+`uv sync --frozen --no-build --extra otlp`, `make check`, `make build`, and `make smoke`, excluding
 runner queue time). Both `ubuntu-latest` and `macos-latest` run in parallel with
 `fail-fast: false`.
 
-CI and Nightly sync with `--extra otlp`. Without the extra the tests that need
+CI and Nightly run `uv sync --frozen --no-build --extra otlp`. Without the extra the tests that need
 an OTLP exporter or collector skip, locally too.
 
 ## Ratchet gates
