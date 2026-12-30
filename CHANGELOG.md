@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Count each measurement once across `fork`: a child no longer exports the
+  counter and histogram points its parent had not yet written.
 - Move internal telemetry names: the public classes and `open_telemetry` are
   imported from `punt_observe.telemetry` (implemented in `telemetry.facade`),
   and `telemetry.config.resolve` is now `TelemetryConfig.under`.

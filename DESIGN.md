@@ -97,3 +97,17 @@ import crosses a layer ring.
 **Rejected:** treating `api` as an adapter, which hides the imports from the
 layers check and leaves the off switches testable only through the process
 environment.
+
+## ADR-009: Pending metrics belong to the process that recorded them
+
+**Status:** Accepted.
+
+A forked child inherits the parent's unexported counter and histogram totals.
+The child disowns the inherited exporter wrapper, which then drops every batch,
+and builds its own meter provider and reader on first use. Cached instruments
+are dropped with it. An idle child builds nothing.
+
+**Rejected:** flushing before fork, which does store or network IO inside every
+fork. Draining the inherited provider in the child, which takes SDK locks that
+another parent thread may have held at the fork. Building the new provider in
+the fork hook, which takes an SDK class lock before the SDK has replaced it.

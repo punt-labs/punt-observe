@@ -6,8 +6,11 @@ import threading
 import time
 from collections.abc import Callable, Sequence
 from contextlib import ExitStack
+from dataclasses import dataclass
+from functools import partial
 from typing import Any, cast
 
+from opentelemetry.metrics import Meter
 from opentelemetry.sdk.metrics import (
     AlwaysOffExemplarFilter,
     Counter,
@@ -92,6 +95,11 @@ class _DeltaMetricExporter(MetricExporter):
             }
         )
         self._exporter = exporter
+        self._disowned = False
+
+    def disown(self) -> None:
+        """Drop later batches: their points belong to the parent process."""
+        self._disowned = True
 
     def export(
         self,
@@ -100,6 +108,8 @@ class _DeltaMetricExporter(MetricExporter):
         **kwargs: Any,
     ) -> MetricExportResult:
         """Forward delta batches with the reader's export deadline."""
+        if self._disowned:
+            return MetricExportResult.SUCCESS
         try:
             if (
                 cast(Any, self._exporter).export(
@@ -120,6 +130,42 @@ class _DeltaMetricExporter(MetricExporter):
     def shutdown(self, timeout_millis: float = 30_000, **kwargs: Any) -> None:
         """Stop the selected exporter without changing its lifecycle ownership."""
         cast(Any, self._exporter).shutdown(timeout_millis=timeout_millis, **kwargs)
+
+
+@dataclass(frozen=True, slots=True)
+class _MetricPipeline:
+    """Collect metrics whose pending points belong to the building process."""
+
+    exporter: _DeltaMetricExporter
+    reader: PeriodicExportingMetricReader
+    provider: MeterProvider
+    meter: Meter
+
+    @classmethod
+    def build(
+        cls, resource: Resource, exporter: MetricExporter, cleanup: ExitStack
+    ) -> _MetricPipeline:
+        """Build the reader and provider, handing ``cleanup`` their teardown."""
+        cleanup.callback(_cleanup_failed_setup, cast(Any, exporter).shutdown)
+        delta = _DeltaMetricExporter(exporter)
+        reader = PeriodicExportingMetricReader(
+            delta, export_interval_millis=60_000, export_timeout_millis=2000
+        )
+        cleanup.pop_all()
+        cleanup.callback(_cleanup_failed_setup, cast(Any, reader).shutdown)
+        provider = MeterProvider(
+            resource=resource,
+            metric_readers=[reader],
+            views=(
+                View(instrument_name="*", aggregation=DropAggregation()),
+                View(instrument_name="*", meter_name="punt_observe"),
+            ),
+            shutdown_on_exit=False,
+            exemplar_filter=AlwaysOffExemplarFilter(),
+        )
+        cleanup.pop_all()
+        cleanup.callback(_cleanup_failed_setup, provider.shutdown)
+        return cls(delta, reader, provider, provider.get_meter("punt_observe", "1"))
 
 
 class Providers:
@@ -170,6 +216,7 @@ class Providers:
             metric_cleanup.callback(
                 _cleanup_failed_setup, cast(Any, selected[1]).shutdown
             )
+            self._new_metrics = partial(_MetricPipeline.build, resource, selected[1])
             self.traces = TracerProvider(
                 resource=resource,
                 shutdown_on_exit=False,
@@ -188,29 +235,9 @@ class Providers:
             self.traces.add_span_processor(self.processor)
             span_cleanup.pop_all()
             span_cleanup.callback(_cleanup_failed_setup, self.traces.shutdown)
-            self.reader = PeriodicExportingMetricReader(
-                _DeltaMetricExporter(selected[1]),
-                export_interval_millis=60_000,
-                export_timeout_millis=2000,
-            )
             metric_cleanup.pop_all()
-            metric_cleanup.callback(
-                _cleanup_failed_setup, cast(Any, self.reader).shutdown
-            )
-            self.metrics = MeterProvider(
-                resource=resource,
-                metric_readers=[self.reader],
-                views=(
-                    View(instrument_name="*", aggregation=DropAggregation()),
-                    View(instrument_name="*", meter_name="punt_observe"),
-                ),
-                shutdown_on_exit=False,
-                exemplar_filter=AlwaysOffExemplarFilter(),
-            )
-            metric_cleanup.pop_all()
-            metric_cleanup.callback(_cleanup_failed_setup, self.metrics.shutdown)
+            self._metrics: _MetricPipeline | None = self._new_metrics(metric_cleanup)
             self.tracer = self.traces.get_tracer("punt_observe", "1")
-            self.meter = self.metrics.get_meter("punt_observe", "1")
             if self.store is not None:
                 self._pruner = PeriodicPruner(self.store, _PRUNE_INTERVAL_S)
                 cleanup.callback(_cleanup_failed_setup, self._pruner.join)
@@ -219,6 +246,29 @@ class Providers:
             register(self)
             cleanup.pop_all()
 
+    @property
+    def reader(self) -> PeriodicExportingMetricReader:
+        """Collect this process's pending points."""
+        return self._own_metrics().reader
+
+    @property
+    def metrics(self) -> MeterProvider:
+        """Provide this process's private meters."""
+        return self._own_metrics().provider
+
+    @property
+    def meter(self) -> Meter:
+        """Create validated instruments."""
+        return self._own_metrics().meter
+
+    def _own_metrics(self) -> _MetricPipeline:
+        """Return this process's pipeline, building a forked child's on first use."""
+        if self._metrics is None:
+            with ExitStack() as cleanup:
+                self._metrics = self._new_metrics(cleanup)
+                cleanup.pop_all()
+        return self._metrics
+
     def activate(self) -> None:
         """Retain emitted data until explicit shutdown or bounded process exit."""
         with self._exit_lock:
@@ -226,7 +276,10 @@ class Providers:
                 self._exit_flush = ExitFlush(self.shutdown)
 
     def reset_after_fork(self) -> None:
-        """Reset local storage and restart maintenance in the child process."""
+        """Reset storage, maintenance and pending metrics in the child process."""
+        if self._metrics is not None:
+            self._metrics.exporter.disown()
+            self._metrics = None
         self._pruner = None
         self._exit_lock = threading.Lock()
         self._exit_flush = None
@@ -257,7 +310,11 @@ class Providers:
             self._shutdown_started = True
         deadline = time.monotonic() + max(0.0, min(timeout_s, 30.0))
         self.stop_pruning()
-        for flush in (self.reader.force_flush, self.traces.force_flush):
+        metrics = self._metrics
+        flushes = [self.traces.force_flush]
+        if metrics is not None:
+            flushes.insert(0, metrics.reader.force_flush)
+        for flush in flushes:
             remaining_ms = int(max(0.0, deadline - time.monotonic()) * 1000)
             if remaining_ms <= 0:
                 break
@@ -270,9 +327,10 @@ class Providers:
             self.traces.shutdown()
         finally:
             try:
-                self.metrics.shutdown(
-                    timeout_millis=max(0.0, deadline - time.monotonic()) * 1000
-                )
+                if metrics is not None:
+                    metrics.provider.shutdown(
+                        timeout_millis=max(0.0, deadline - time.monotonic()) * 1000
+                    )
             finally:
                 if self._pruner is not None:
                     self._pruner.join()
