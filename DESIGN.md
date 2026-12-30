@@ -25,8 +25,11 @@ Use HMAC-SHA256 truncated to 128 bits; never store raw IDs or salt in telemetry.
 
 ## ADR-004: SQLite incremental vacuum
 
-Precreate private files before connecting. Use WAL and busy_timeout=2000,
-auto_vacuum=INCREMENTAL, user_version=1, startup/hourly export-triggered pruning,
+Precreate private files before connecting. Writes use busy_timeout=2000, the
+exporters' flush budget. Store setup retries SQLITE_BUSY for up to 8 seconds:
+SQLite refuses the switch to WAL without waiting, and giving up turns telemetry
+off for the process. The cost is that a store locked for good delays startup by
+8 seconds. Use WAL, auto_vacuum=INCREMENTAL, user_version=1, startup/hourly export-triggered pruning,
 and independent hourly maintenance so idle daemons also enforce retention. The
 provider bundle owns an interruptible daemon only when it owns a local store;
 the worker interval is injectable for tests. Each maintenance pass uses the same

@@ -20,18 +20,18 @@ def _passwd_home(uid: int) -> str:
 
 
 @lru_cache(maxsize=128)
-def _aliases(value: str) -> tuple[str, ...]:
+def _aliases(value: str) -> frozenset[str]:
     """Resolve each valid home spelling once while retaining its lexical form."""
     if not value or not value.startswith("/"):
-        return ()
+        return frozenset()
     lexical = value.rstrip("/")
     if not lexical:
-        return ()
+        return frozenset()
     try:
         resolved = str(Path(lexical).resolve())
     except (OSError, RuntimeError):
-        return (lexical,)
-    return tuple({lexical, resolved} - {"/"})
+        return frozenset({lexical})
+    return frozenset({lexical, resolved} - {"/"})
 
 
 @lru_cache(maxsize=128)
