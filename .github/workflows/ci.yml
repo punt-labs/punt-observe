@@ -53,6 +53,22 @@ jobs:
           make check-coupling COUPLING_BASE="--base-ref ${BASE} --require-base"
           make check-suppressions SUPPRESSION_BASE="--base-ref ${BASE} --require-base"
           make check-layers LAYERS_BASE="--base-ref ${BASE} --require-base"
+          make check-goal GOAL_BASE="--base-ref ${BASE}"
+      - name: Ratchets against the previous main
+        if: github.event_name == 'push'
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          # The push that adopts the ratchet has no earlier baseline to compare.
+          if ! git cat-file -e "${BEFORE}:.punt-labs/oo-ratchet/oo-baseline.json"; then
+            echo "::warning::no ratchet baseline at ${BEFORE}; nothing compared"
+            exit 0
+          fi
+          BASE_ARGS="--base-ref ${BEFORE} --require-base --tripwire"
+          make check-oo OO_BASE="${BASE_ARGS} --allow-no-improvement"
+          make check-coupling COUPLING_BASE="${BASE_ARGS}"
+          make check-suppressions SUPPRESSION_BASE="${BASE_ARGS}"
+          make check-layers LAYERS_BASE="${BASE_ARGS}"
       - run: make build
       - name: Smoke test installed PR wheel
         run: |
