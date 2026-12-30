@@ -114,7 +114,10 @@ class IntAttr:
 @final
 @dataclass(frozen=True, slots=True)
 class DurationAttr:
-    """Allow a finite nonnegative duration in milliseconds."""
+    """Allow a finite nonnegative duration in milliseconds.
+
+    Integer durations stop at signed 64 bits; float durations do not.
+    """
 
     unit: Literal["ms"] = "ms"
 
@@ -174,13 +177,25 @@ def usable_measurement(value: object) -> float | None:
     """Return what a counter or histogram may be given, or None to reject it.
 
     An integer past 64 bits is returned as a float, because the SDK's integer
-    sum of such values could not take a later float.
+    sum of such values could not take a later float. Summing in floating point
+    can round away small later increments.
     """
     if type(value) not in (int, float) or not isinstance(value, int | float):
         return None
     if not 0 <= value <= sys.float_info.max:
         return None
     return float(value) if type(value) is int and value not in INT64 else value
+
+
+def _carried(admitted: Value | None) -> Value | None:
+    """Drop an admitted integer that no exporter can carry.
+
+    A consumer subclass may override admit. int() keeps the range test
+    constant-time for an int subclass.
+    """
+    if isinstance(admitted, int) and int(admitted) not in INT64:
+        return None
+    return admitted
 
 
 type AttributeSpec = EnumAttr | BoolAttr | IntAttr | DurationAttr | HashAttr
@@ -259,7 +274,7 @@ class SchemaRegistry:
             spec = schema.attributes.get(key)
             if spec is None:
                 return "unknown_attribute"
-            admitted = spec.admit(value)
+            admitted = _carried(spec.admit(value))
             if admitted is None:
                 return (
                     "wrong_hash"

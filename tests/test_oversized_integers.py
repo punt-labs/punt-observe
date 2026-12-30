@@ -25,6 +25,7 @@ from punt_observe.telemetry import (
     DurationAttr,
     IntAttr,
     LengthAttr,
+    SchemaRegistry,
     SignalSchema,
     SizeAttr,
     TelemetryConfig,
@@ -340,3 +341,36 @@ def test_bounds_touching_the_64_bit_edges_are_accepted() -> None:
         "span",
         {"low": IntAttr(max=_LOWEST), "high": IntAttr(min=_HIGHEST)},
     )
+
+
+class _Unbounded(IntAttr):
+    def admit(self, value: object) -> int | None:
+        return value if isinstance(value, int) else None
+
+
+class _Wide(int):
+    pass
+
+
+@pytest.mark.parametrize("huge", [2**70, _Wide(2**70)], ids=["int", "int-subclass"])
+def test_a_consumer_attribute_cannot_admit_an_integer_past_64_bits(huge: int) -> None:
+    registry = SchemaRegistry(
+        [SignalSchema("test.cli.run", 1, "span", {"big": _Unbounded()})]
+    )
+    assert registry.validate("test.cli.run", 1, {"big": _HIGHEST}) == {"big": _HIGHEST}
+    refused = registry.validate("test.cli.run", 1, {"big": huge})
+    assert refused == "wrong_type_or_range"
+
+
+def test_otlp_never_sees_a_wide_integer_from_a_consumer_attribute(
+    collector: Collector, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.WARNING)
+    schema = SignalSchema("test.cli.run", 1, "span", {"big": _Unbounded()})
+    telemetry = open_telemetry("test", [schema], _otlp(collector))
+    for value in (_HIGHEST, 2**70):
+        with telemetry.span("test.cli.run", 1, big=value):
+            pass
+    telemetry.shutdown(5)
+    assert collector.spans == [_HIGHEST]
+    assert caplog.messages == ["Telemetry dropped: wrong_type_or_range"]
