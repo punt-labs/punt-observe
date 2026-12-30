@@ -32,7 +32,7 @@ def _handler(kind: str, directory: Path) -> tuple[logging.Handler, Callable[[], 
     if kind == "file":
         path = directory / "handler.log"
         return PrivateFileHandler(
-            path
+            AtomicAppendLog(path)
         ), lambda: path.read_text() if path.exists() else ""
     stream = io.StringIO()
     return RedactingStreamHandler(stream), stream.getvalue

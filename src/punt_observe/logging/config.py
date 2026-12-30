@@ -55,7 +55,7 @@ def configure_logging(
     startup_handlers: dict[str, logging.Handler] = {}
 
     def make_file_handler(path: Path) -> PrivateFileHandler:
-        handler = PrivateFileHandler(path)
+        handler = PrivateFileHandler(AtomicAppendLog(path))
         startup_handlers["file"] = handler
         return handler
 

@@ -398,7 +398,7 @@ def test_direct_append_includes_newline_in_record_cap(tmp_path: Path) -> None:
 
 def test_final_redaction_and_cap(tmp_path: Path) -> None:
     path = tmp_path / "test.log"
-    handler = PrivateFileHandler(path)
+    handler = PrivateFileHandler(AtomicAppendLog(path))
     handler.setFormatter(RedactingFormatter())
     record = logging.LogRecord(
         "test", logging.ERROR, __file__, 1, "%s", ("é " * 70000,), None

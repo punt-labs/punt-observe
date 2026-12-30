@@ -5,8 +5,8 @@ from __future__ import annotations
 import logging
 import sys
 from contextlib import suppress
-from pathlib import Path
-from typing import TextIO
+from dataclasses import dataclass
+from typing import TextIO, override
 
 from punt_observe.logging.append_log import AtomicAppendLog
 from punt_observe.logging.formatter import RedactingFormatter, bounded, withheld
@@ -32,32 +32,31 @@ def _redacted_format(
     return withheld(record)
 
 
-class RedactingStreamHandler(logging.StreamHandler[TextIO]):
-    """Keep raw records out of Python's default stream failure report."""
+class _RedactedHandler(logging.Handler):
+    """Redact final output independently of the selected formatter."""
 
     def format(self, record: logging.LogRecord) -> str:
-        """Redact final output independently of the selected formatter."""
+        """Return the redacted line for *record*."""
         return _redacted_format(record, self.formatter)
 
-    def handleError(self, record: logging.LogRecord) -> None:  # noqa: N802
+
+class RedactingStreamHandler(_RedactedHandler, logging.StreamHandler[TextIO]):
+    """Keep raw records out of Python's default stream failure report."""
+
+    @override
+    def handleError(self, record: logging.LogRecord) -> None:
         """Report fixed metadata only, never original arguments or exceptions."""
         _report_failure()
 
 
-class PrivateFileHandler(logging.Handler):
+@dataclass(eq=False, repr=False)
+class PrivateFileHandler(_RedactedHandler):
     """Append redacted records without recursive logging on sink errors."""
 
-    def __init__(
-        self, path: Path, *, max_bytes: int = 5_242_880, backup_count: int = 5
-    ) -> None:
-        super().__init__()
-        self._sink = AtomicAppendLog(
-            path, max_bytes=max_bytes, backup_count=backup_count
-        )
+    _sink: AtomicAppendLog
 
-    def format(self, record: logging.LogRecord) -> str:
-        """Redact final output independently of the selected formatter."""
-        return _redacted_format(record, self.formatter)
+    def __post_init__(self) -> None:
+        super().__init__()
 
     def emit(self, record: logging.LogRecord) -> None:
         """Write one escaped physical line, including a bounded terminal newline."""
