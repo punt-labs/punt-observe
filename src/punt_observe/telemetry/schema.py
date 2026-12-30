@@ -190,10 +190,10 @@ def usable_measurement(value: object) -> float | None:
 def _carried(admitted: Value | None) -> Value | None:
     """Drop an admitted integer that no exporter can carry.
 
-    A consumer subclass may override admit. int() keeps the range test
-    constant-time for an int subclass.
+    A consumer subclass may override admit. int.__int__ reads the true value of
+    an int subclass, and keeps the range test constant-time.
     """
-    if isinstance(admitted, int) and int(admitted) not in INT64:
+    if isinstance(admitted, int) and int.__int__(admitted) not in INT64:
         return None
     return admitted
 

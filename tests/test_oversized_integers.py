@@ -352,7 +352,16 @@ class _Wide(int):
     pass
 
 
-@pytest.mark.parametrize("huge", [2**70, _Wide(2**70)], ids=["int", "int-subclass"])
+class _LyingInt(int):
+    def __int__(self) -> int:
+        return 0
+
+
+@pytest.mark.parametrize(
+    "huge",
+    [2**70, _Wide(2**70), _LyingInt(2**70)],
+    ids=["int", "int-subclass", "lying-int"],
+)
 def test_a_consumer_attribute_cannot_admit_an_integer_past_64_bits(huge: int) -> None:
     registry = SchemaRegistry(
         [SignalSchema("test.cli.run", 1, "span", {"big": _Unbounded()})]
