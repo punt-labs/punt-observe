@@ -10,7 +10,7 @@ import re
 from collections import Counter
 from typing import ClassVar
 
-from punt_observe.logging.authority_mask import AuthorityMask
+import punt_observe.logging.authority_mask as authority_mask
 from punt_observe.logging.log_form import LogForm
 
 
@@ -32,7 +32,7 @@ class Redaction:
        so every later step reads the
        text that is written.  Newlines are kept; :meth:`one_line` escapes them.
     3. The userinfo of every ``scheme://`` authority is masked as
-       :class:`~quarry.authority_mask.AuthorityMask` specifies: to the last ``@``,
+       :mod:`~punt_observe.logging.authority_mask` specifies: to the last ``@``,
        never across a line break except for the one continuation it names, and
        with everything outside the masked span kept exactly.
     4. Bearer credentials are masked wherever they occur on a line.
@@ -159,7 +159,7 @@ class Redaction:
         text = cls._mask_home(text)
         text = cls._CONTROL.sub(cls._escape, text)
         if ":" in text and "@" in text:
-            text = AuthorityMask.mask(text)
+            text = authority_mask.mask(text)
         if "bearer" in text.lower():
             text = cls._mask_bearers(text)
         return cls._TOKEN.sub(cls._mask_token, text)
@@ -258,7 +258,7 @@ class Redaction:
         """Return whether *token* is a bare host (and port) followed by a query."""
         head, _, _ = token.partition("?")
         return bool(cls._QUERY.search(token)) and bool(
-            AuthorityMask.HOST.fullmatch(head)
+            authority_mask.HOST.fullmatch(head)
         )
 
     @staticmethod
@@ -338,7 +338,7 @@ class Redaction:
     def _log_form(cls, match: re.Match[str]) -> str:
         """Return the log form of a URL match."""
         host = match.group("host")
-        if not AuthorityMask.HOST.fullmatch(host):
+        if not authority_mask.HOST.fullmatch(host):
             host = "[host]"
         path = match.group("path")
         if cls._FORM.fullmatch(path):

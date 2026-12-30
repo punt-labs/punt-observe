@@ -52,9 +52,9 @@
   "src/punt_observe/logging/authority_mask.py": {
     "encapsulation_ratio": 1.0,
     "max_params": 4.0,
-    "max_complexity": 10.0,
-    "complexity_excess": 7.55,
-    "module_size": 159.0,
+    "max_complexity": 9.0,
+    "complexity_excess": 6.99,
+    "module_size": 143.0,
     "init_violations": 0.0,
     "public_attr_violations": 0.0,
     "future_annotations": 1.0

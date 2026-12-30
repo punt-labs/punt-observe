@@ -483,7 +483,7 @@ class TestWhitespaceInsideAUrl:
     """Whitespace inside the scheme, the separator and the userinfo is joined.
 
     urlsplit deletes tab, CR and LF anywhere in a URL, so a credential can be
-    cut anywhere.  What the contract in AuthorityMask guarantees is that no
+    cut anywhere.  What the contract in authority_mask guarantees is that no
     credential survives; the path and the host are text of their own once a line
     break or a break in the host separates them from the credential.
     """

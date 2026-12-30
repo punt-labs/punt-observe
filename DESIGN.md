@@ -41,7 +41,7 @@ Retain 90 days by default; supported range is 1–3650 days, never unlimited.
 ## ADR-005: POSIX-only append protocol
 
 Port vox's O_APPEND plus stable flock rotation lock and reopen every append.
-Windows is not supported: no unsafe lock-free fallback. Port quarry's AuthorityMask,
+Windows is not supported: no unsafe lock-free fallback. Port quarry's authority mask,
 LogForm and final-record redaction semantics, with a byte cap applied after escaping.
 The formatter indents traceback continuations; durable sink escapes those to one
 physical line. Creation uses 0600, directory 0700, O_NOFOLLOW and fd tightening.
