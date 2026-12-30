@@ -100,3 +100,45 @@ import crosses a layer ring.
 **Rejected:** treating `api` as an adapter, which hides the imports from the
 layers check and leaves the off switches testable only through the process
 environment.
+
+## ADR-009: Pending metrics belong to the process that recorded them
+
+**Status:** Accepted.
+
+A forked child inherits the parent's unexported counter and histogram totals.
+The metric exporter wrapper and the reader's timer remember the process that
+built them and do nothing in any other. The child builds its own meter provider
+and reader on first use, under a lock replaced at fork, and never once shutdown
+has begun. Cached instruments are dropped with the old pipeline. The exporter
+belongs to the provider bundle: a failed build leaves it open, and a child that
+built no pipeline still shuts it down. Providers stay registered for fork until
+their metric provider has shut down.
+
+Import `concurrent.futures.thread` with the providers: the SDK otherwise imports
+it inside a fork hook, and a grandchild deadlocks in `os.fork`.
+
+A fork can copy an SDK lock while another thread holds it. The fork hook replaces
+two in the child:
+
+- `MeterProvider._all_metric_readers_lock`, shared by every `MeterProvider`. SDK
+  1.39 never replaces it, and newer SDKs do only from the hook of a provider still
+  alive.
+- `opentelemetry.sdk.resources._service_instance_id_lock`, which exists from SDK
+  1.43. From 1.44 the fork hook of every provider takes it. The SDK never
+  replaces it.
+
+A test fails if the SDK renames either. A lock missing from a version that should
+have it is named in one warning when the process first opens telemetry, after the
+application has had the chance to configure logging.
+
+Not covered: a provider the host application builds before it imports
+`punt_observe.telemetry`. Its fork hook runs before ours, so it can still hang in `os.fork`
+on a held service instance id lock. Import `punt_observe.telemetry` first.
+
+The timer override relies on the SDK's private `_ticker`; the nested-fork test
+fails if the SDK renames it.
+
+**Rejected:** flushing before fork, which does store or network IO inside every
+fork. Draining the inherited provider in the child, which takes SDK locks that
+another parent thread may have held at the fork. Building the new provider in
+the fork hook, which starts a thread and SDK objects in every fork.

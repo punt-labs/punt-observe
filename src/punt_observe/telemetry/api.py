@@ -58,8 +58,9 @@ class Observer:
             self._host.warn("initialization_failed")
 
     def reset_after_fork(self) -> None:
-        """Replace the facade lock inherited from the parent process."""
+        """Drop the lock and instruments inherited from the parent process."""
         self._lock = threading.Lock()
+        self._instruments = {}
 
     def _validate(
         self, name: str, version: int, attrs: Mapping[str, object], kind: str

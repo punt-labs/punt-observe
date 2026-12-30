@@ -13,7 +13,6 @@ from typing import Any, SupportsIndex, cast
 from unittest.mock import patch
 
 import pytest
-from opentelemetry.sdk.metrics.export import PeriodicExportingMetricReader
 from opentelemetry.sdk.trace.export import SpanExportResult
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
@@ -29,6 +28,7 @@ from punt_observe.telemetry import (
     SizeAttr,
     TelemetryConfig,
     open_telemetry,
+    providers,
 )
 from punt_observe.telemetry.providers import Providers
 from punt_observe.telemetry.salt import hash_identifier, load_salt
@@ -276,8 +276,8 @@ def test_idle_metric_collections_write_no_rows(tmp_path: Path) -> None:
 
 def test_metric_interval_is_sixty_seconds() -> None:
     with patch(
-        "punt_observe.telemetry.providers.PeriodicExportingMetricReader",
-        wraps=PeriodicExportingMetricReader,
+        "punt_observe.telemetry.providers._OwnedReader",
+        wraps=cast(Any, providers)._OwnedReader,
     ) as reader:
         telemetry = open_telemetry("test", SCHEMAS)
         try:

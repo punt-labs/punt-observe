@@ -11,6 +11,13 @@
   measurement, as out of range instead of as an internal telemetry failure.
 - Mark the attribute classes `@final`, except `IntAttr`, which the other integer
   attribute classes extend.
+- Count each measurement once across `fork`: a child no longer exports the
+  counter and histogram points its parent had not yet written.
+- Fix forked processes: a grandchild's `fork` no longer deadlocks, a failed
+  metric setup no longer shuts the exporter down, reader threads no longer pile up
+  across nested forks, an SDK lock held at `fork` no longer blocks the child,
+  and a child that records nothing still shuts its metric
+  exporter down.
 - Move internal telemetry names: the public classes and `open_telemetry` are
   imported from `punt_observe.telemetry` (implemented in `telemetry.facade`),
   and `telemetry.config.resolve` is now `TelemetryConfig.under`.
