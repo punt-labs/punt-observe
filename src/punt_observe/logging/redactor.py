@@ -1,21 +1,20 @@
 """Port the quarry log_redactor.py reference (MIT, Punt Labs).
 
 Mask URL secrets, bearer credentials and control characters in a finished log line.
+These are the rules alone: they read nothing from the process or the machine.
 """
 
 from __future__ import annotations
 
 import re
 from collections import Counter
-from typing import ClassVar, final
+from typing import ClassVar
 
 from punt_observe.logging.authority_mask import AuthorityMask
-from punt_observe.logging.home_paths import HomePaths
 from punt_observe.logging.log_form import LogForm
 
 
-@final
-class LogRedactor:
+class Redaction:
     r"""Strip credentials and control characters from a log line.
 
     The last line of defence, applied to the finished text (message, arguments and
@@ -62,6 +61,11 @@ class LogRedactor:
     MAX_TOKEN: ClassVar[int] = 2048
     MAX_RECORD: ClassVar[int] = 64 * 1024
     PASSES: ClassVar[int] = 8
+
+    @classmethod
+    def _mask_home(cls, text: str) -> str:
+        """Replace home prefixes; only a subclass knows where home is."""
+        raise NotImplementedError
 
     # Each closing bracket and the opener it pairs with.
     _OPENERS: ClassVar[dict[str, str]] = {")": "(", "]": "["}
@@ -152,7 +156,7 @@ class LogRedactor:
         """Escape controls and mask credentials, then redact each token."""
         # Escaped first, so the text every later step sees is the text that is
         # written.
-        text = HomePaths.mask(text)
+        text = cls._mask_home(text)
         text = cls._CONTROL.sub(cls._escape, text)
         if ":" in text and "@" in text:
             text = AuthorityMask.mask(text)
@@ -222,20 +226,32 @@ class LogRedactor:
             # fragment outside the URL match, and a fragment can carry a token.
             token = cls._FRAGMENT.sub("#[fragment]", token)
         elif cls._is_host_query(token):
-            # ``host:port?...``: the query starts here, so an ``@`` inside it is no
-            # userinfo boundary and none of it may show.  If one follows, the text
-            # may instead be ``user:digits?...@host``, so the head is masked too.
-            head, _, query = token.partition("?")
-            return ("[userinfo]" if "@" in query else head) + "?[query]"
+            return cls._mask_host_query(token)
         elif "?" in token and "/" in token.partition("?")[0]:
-            head, _, query = token.partition("?")
-            if ":" in head.rsplit("/", 1)[-1] and "@" in query:
-                return "[userinfo]"
-            return cls._USERINFO.sub("[userinfo]@", head) + "?[query]"
+            return cls._mask_path_query(token)
         # A password may hold "?" and "#", so userinfo goes before the query.
         if "@" in token:
             token = cls._USERINFO.sub("[userinfo]@", token)
         return cls._QUERY.sub("?[query]", token) if "?" in token else token
+
+    @classmethod
+    def _mask_host_query(cls, token: str) -> str:
+        """Mask ``host:port?...``.
+
+        The query starts at "?", so an ``@`` inside it is no userinfo boundary
+        and none of it may show.  If one follows, the text may instead be
+        ``user:digits?...@host``, so the head is masked too.
+        """
+        head, _, query = token.partition("?")
+        return ("[userinfo]" if "@" in query else head) + "?[query]"
+
+    @classmethod
+    def _mask_path_query(cls, token: str) -> str:
+        """Mask a scheme-less path followed by a query."""
+        head, _, query = token.partition("?")
+        if ":" in head.rsplit("/", 1)[-1] and "@" in query:
+            return "[userinfo]"
+        return cls._USERINFO.sub("[userinfo]@", head) + "?[query]"
 
     @classmethod
     def _is_host_query(cls, token: str) -> bool:

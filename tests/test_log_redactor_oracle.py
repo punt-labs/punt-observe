@@ -16,7 +16,7 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from punt_observe.logging.redactor import LogRedactor
+from punt_observe.logging.home_redactor import LogRedactor
 from tests.redaction import redacted
 
 _MARKER_CHARS = "QXZJ"

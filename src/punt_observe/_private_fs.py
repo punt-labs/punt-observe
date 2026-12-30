@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import os
-import re
 import stat
 import tempfile
 from pathlib import Path
 from typing import Self
+
+from punt_observe._tool_name import require_tool_name
 
 
 class PrivatePaths:
@@ -30,9 +31,7 @@ class PrivatePaths:
         root = Path.home() / ".punt-labs"
         if tool is None:
             return root
-        if re.fullmatch(r"[a-z][a-z0-9-]{0,63}", tool) is None:
-            raise ValueError("invalid tool name")
-        return root / tool
+        return root / require_tool_name(tool)
 
     @classmethod
     def for_append_sink(cls, path: Path) -> PrivatePaths:
@@ -49,18 +48,16 @@ class PrivatePaths:
         fd = PrivatePaths._directory_fd(path, create=True)
         os.close(fd)
 
-    @classmethod
-    def _directory_fd(cls, path: Path, *, create: bool) -> int:
-        path = path.absolute()
-        if ".." in path.parts:
-            raise OSError("parent traversal is not allowed")
+    @staticmethod
+    def _anchor(path: Path) -> Path:
+        """Return the deepest trusted directory above the path."""
         anchors = (
             Path.home(),
             Path(tempfile.gettempdir()),
             Path("/tmp"),
             Path("/var/tmp"),
         )
-        anchor = max(
+        return max(
             (
                 p.absolute()
                 for p in anchors
@@ -69,6 +66,35 @@ class PrivatePaths:
             key=lambda p: len(p.parts),
             default=Path("/"),
         )
+
+    @staticmethod
+    def _enter(parent: int, part: str, *, create: bool) -> tuple[int, bool]:
+        """Open one child without following links; report whether it was made."""
+        created = False
+        if create:
+            try:
+                os.mkdir(part, mode=0o700, dir_fd=parent)
+                created = True
+            except FileExistsError:
+                pass
+        flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+        return os.open(part, flags, dir_fd=parent), created
+
+    @staticmethod
+    def _claim_directory(fd: int) -> None:
+        """Require ownership and tighten the mode of an open directory."""
+        info = os.fstat(fd)
+        if info.st_uid != os.getuid():
+            raise PermissionError("directory is not owned by the current user")
+        if stat.S_IMODE(info.st_mode) != 0o700:
+            os.fchmod(fd, 0o700)
+
+    @classmethod
+    def _directory_fd(cls, path: Path, *, create: bool) -> int:
+        path = path.absolute()
+        if ".." in path.parts:
+            raise OSError("parent traversal is not allowed")
+        anchor = cls._anchor(path)
         flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
         fd = os.open(anchor.resolve(strict=True), flags)
         current = anchor
@@ -76,24 +102,11 @@ class PrivatePaths:
         try:
             for part in path.relative_to(anchor).parts:
                 current /= part
-                created = False
-                if create:
-                    try:
-                        os.mkdir(part, mode=0o700, dir_fd=fd)
-                        created = True
-                    except FileExistsError:
-                        pass
-                child = os.open(part, flags, dir_fd=fd)
+                child, created = cls._enter(fd, part, create=create)
                 os.close(fd)
                 fd = child
                 if created or current in (path, root) or root in current.parents:
-                    info = os.fstat(fd)
-                    if info.st_uid != os.getuid():
-                        raise PermissionError(
-                            "directory is not owned by the current user"
-                        )
-                    if stat.S_IMODE(info.st_mode) != 0o700:
-                        os.fchmod(fd, 0o700)
+                    cls._claim_directory(fd)
             return fd
         except BaseException:
             os.close(fd)

@@ -40,7 +40,7 @@ from typing import Self, TypedDict, final
 
 from punt_observe._private_fs import PrivatePaths as PrivateState
 from punt_observe.logging.formatter import bounded
-from punt_observe.logging.redactor import LogRedactor
+from punt_observe.logging.home_redactor import LogRedactor
 from punt_observe.logging.sanitize import SANITIZER
 
 __all__ = ["AtomicAppendLog", "SinkHealth"]

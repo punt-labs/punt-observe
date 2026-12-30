@@ -11,10 +11,20 @@
   },
   "src/punt_observe/_private_fs.py": {
     "encapsulation_ratio": 1.0,
-    "max_params": 2.0,
-    "max_complexity": 14.0,
-    "complexity_excess": 11.3,
-    "module_size": 115.0,
+    "max_params": 3.0,
+    "max_complexity": 9.0,
+    "complexity_excess": 4.96,
+    "module_size": 121.0,
+    "init_violations": 0.0,
+    "public_attr_violations": 0.0,
+    "future_annotations": 1.0
+  },
+  "src/punt_observe/_tool_name.py": {
+    "encapsulation_ratio": 1.0,
+    "max_params": 1.0,
+    "max_complexity": 2.0,
+    "complexity_excess": 0.0,
+    "module_size": 6.0,
     "init_violations": 0.0,
     "public_attr_violations": 0.0,
     "future_annotations": 1.0
@@ -89,6 +99,16 @@
     "public_attr_violations": 0.0,
     "future_annotations": 1.0
   },
+  "src/punt_observe/logging/home_redactor.py": {
+    "encapsulation_ratio": 1.0,
+    "max_params": 1.0,
+    "max_complexity": 1.0,
+    "complexity_excess": 0.0,
+    "module_size": 11.0,
+    "init_violations": 0.0,
+    "public_attr_violations": 0.0,
+    "future_annotations": 1.0
+  },
   "src/punt_observe/logging/log_form.py": {
     "encapsulation_ratio": 1.0,
     "max_params": 3.0,
@@ -102,9 +122,9 @@
   "src/punt_observe/logging/redactor.py": {
     "encapsulation_ratio": 1.0,
     "max_params": 2.0,
-    "max_complexity": 11.0,
-    "complexity_excess": 3.83,
-    "module_size": 183.0,
+    "max_complexity": 8.0,
+    "complexity_excess": 2.11,
+    "module_size": 190.0,
     "init_violations": 0.0,
     "public_attr_violations": 0.0,
     "future_annotations": 1.0
@@ -124,7 +144,7 @@
     "max_params": 0.0,
     "max_complexity": 0.0,
     "complexity_excess": 0.0,
-    "module_size": 32.0,
+    "module_size": 36.0,
     "init_violations": 0.0,
     "public_attr_violations": 0.0,
     "future_annotations": 0.0
@@ -169,6 +189,26 @@
     "public_attr_violations": 0.0,
     "future_annotations": 0.0
   },
+  "src/punt_observe/telemetry/_local_host.py": {
+    "encapsulation_ratio": 1.0,
+    "max_params": 3.0,
+    "max_complexity": 1.0,
+    "complexity_excess": 0.0,
+    "module_size": 33.0,
+    "init_violations": 0.0,
+    "public_attr_violations": 0.0,
+    "future_annotations": 1.0
+  },
+  "src/punt_observe/telemetry/_ports.py": {
+    "encapsulation_ratio": 1.0,
+    "max_params": 3.0,
+    "max_complexity": 1.0,
+    "complexity_excess": 0.0,
+    "module_size": 39.0,
+    "init_violations": 0.0,
+    "public_attr_violations": 0.0,
+    "future_annotations": 1.0
+  },
   "src/punt_observe/telemetry/_pruning.py": {
     "encapsulation_ratio": 1.0,
     "max_params": 2.0,
@@ -192,9 +232,9 @@
   "src/punt_observe/telemetry/api.py": {
     "encapsulation_ratio": 1.0,
     "max_params": 5.0,
-    "max_complexity": 12.0,
-    "complexity_excess": 7.8,
-    "module_size": 218.0,
+    "max_complexity": 9.0,
+    "complexity_excess": 3.83,
+    "module_size": 209.0,
     "init_violations": 1.0,
     "public_attr_violations": 0.0,
     "future_annotations": 1.0
@@ -204,7 +244,17 @@
     "max_params": 2.0,
     "max_complexity": 6.0,
     "complexity_excess": 1.0,
-    "module_size": 35.0,
+    "module_size": 38.0,
+    "init_violations": 0.0,
+    "public_attr_violations": 0.0,
+    "future_annotations": 1.0
+  },
+  "src/punt_observe/telemetry/facade.py": {
+    "encapsulation_ratio": 1.0,
+    "max_params": 4.0,
+    "max_complexity": 3.0,
+    "complexity_excess": 0.0,
+    "module_size": 23.0,
     "init_violations": 0.0,
     "public_attr_violations": 0.0,
     "future_annotations": 1.0
@@ -223,8 +273,8 @@
     "encapsulation_ratio": 0.68,
     "max_params": 3.0,
     "max_complexity": 8.0,
-    "complexity_excess": 2.5,
-    "module_size": 240.0,
+    "complexity_excess": 2.51,
+    "module_size": 239.0,
     "init_violations": 3.0,
     "public_attr_violations": 8.0,
     "future_annotations": 1.0

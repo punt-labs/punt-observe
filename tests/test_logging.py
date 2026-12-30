@@ -26,7 +26,7 @@ from punt_observe.logging import LoggingSetupError, configure_logging, escape
 from punt_observe.logging.append_log import AtomicAppendLog
 from punt_observe.logging.formatter import RedactingFormatter
 from punt_observe.logging.handler import PrivateFileHandler
-from punt_observe.logging.redactor import LogRedactor
+from punt_observe.logging.home_redactor import LogRedactor
 
 
 @pytest.fixture(autouse=True)

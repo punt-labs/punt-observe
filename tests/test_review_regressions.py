@@ -18,7 +18,7 @@ from opentelemetry.sdk.trace.export import SpanExportResult
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
 from punt_observe.logging import LoggingSetupError, configure_logging
-from punt_observe.logging.redactor import LogRedactor
+from punt_observe.logging.home_redactor import LogRedactor
 from punt_observe.telemetry import (
     CountAttr,
     HashAttr,
@@ -30,6 +30,7 @@ from punt_observe.telemetry import (
     TelemetryConfig,
     open_telemetry,
 )
+from punt_observe.telemetry.providers import Providers
 from punt_observe.telemetry.salt import hash_identifier, load_salt
 from punt_observe.telemetry.sqlite_exporter import SQLiteSpanExporter, SQLiteStore
 from tests.test_telemetry import SCHEMAS, CapturingMetricExporter
@@ -252,7 +253,7 @@ def test_salt_link_syncs_parent_directory() -> None:
 
 def test_idle_metric_collections_write_no_rows(tmp_path: Path) -> None:
     telemetry = open_telemetry("test", SCHEMAS)
-    assert telemetry._providers is not None
+    assert isinstance(telemetry._providers, Providers)
     conn = sqlite3.connect(tmp_path / ".punt-labs/test/telemetry.db")
     try:
         telemetry.count("test.cli.calls", 1, n=2)

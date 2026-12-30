@@ -23,7 +23,7 @@ from opentelemetry.trace import NonRecordingSpan, SpanContext, TraceFlags, use_s
 
 from punt_observe._private_fs import PrivatePaths
 from punt_observe.logging import configure_logging
-from punt_observe.logging.redactor import LogRedactor
+from punt_observe.logging.home_redactor import LogRedactor
 from punt_observe.telemetry import Telemetry, TelemetryConfig, open_telemetry, otlp
 from punt_observe.telemetry.sqlite_exporter import SQLiteStore
 from tests.test_telemetry import SCHEMAS, CapturingMetricExporter

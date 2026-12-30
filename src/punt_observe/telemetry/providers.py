@@ -30,21 +30,19 @@ from opentelemetry.sdk.trace.export import (
     SpanExportResult,
 )
 
+import punt_observe.telemetry.otlp as otlp
 from punt_observe._private_fs import PrivatePaths
-from punt_observe.telemetry import otlp
 from punt_observe.telemetry._diagnostics import warn
 from punt_observe.telemetry._exit import ExitFlush
 from punt_observe.telemetry._fork import register, unregister
 from punt_observe.telemetry._pruning import PeriodicPruner
 from punt_observe.telemetry._sdk import private_meter_options
-from punt_observe.telemetry.config import TelemetryConfig
+from punt_observe.telemetry.config import ExporterFactory, TelemetryConfig
 from punt_observe.telemetry.sqlite_exporter import (
     SQLiteMetricExporter,
     SQLiteSpanExporter,
     SQLiteStore,
 )
-
-type ExporterFactory = Callable[[str], tuple[SpanExporter, MetricExporter]]
 
 _PRUNE_INTERVAL_S = 3600.0
 
