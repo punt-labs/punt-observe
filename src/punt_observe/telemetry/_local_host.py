@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import os
-from collections.abc import Mapping
+from pathlib import Path
 from typing import TYPE_CHECKING, final
 
 from punt_observe.telemetry._diagnostics import warn
@@ -23,9 +23,15 @@ class LocalHost:
 
     __slots__ = ()
 
-    def environment(self) -> Mapping[str, str]:
-        """Return the live process environment."""
-        return os.environ
+    def resolve(self, tool: str, config: TelemetryConfig) -> TelemetryConfig:
+        """Apply the environment switches to a process that has a home.
+
+        Raises:
+            RuntimeError: There is no home directory, so nothing may be captured.
+            ValueError: The tool name is unsafe.
+        """
+        Path.home()
+        return config.under(tool, os.environ)
 
     def capture(
         self,

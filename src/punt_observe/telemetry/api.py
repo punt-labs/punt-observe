@@ -13,7 +13,8 @@ from typing import TYPE_CHECKING, Any, ClassVar, cast
 from opentelemetry.context import Context
 from opentelemetry.trace import Span, Status, StatusCode, set_span_in_context
 
-from punt_observe.telemetry.config import TelemetryConfig
+from punt_observe.telemetry._ports import Host
+from punt_observe.telemetry.config import ExporterFactory, TelemetryConfig
 from punt_observe.telemetry.schema import (
     IdentifierHash,
     SchemaRegistry,
@@ -24,8 +25,7 @@ from punt_observe.telemetry.schema import (
 _DEFAULT_CONFIG = TelemetryConfig()
 
 if TYPE_CHECKING:
-    from punt_observe.telemetry._ports import Host, Pipeline
-    from punt_observe.telemetry.config import ExporterFactory
+    from punt_observe.telemetry._ports import Pipeline
 
 
 class Observer:
@@ -50,7 +50,7 @@ class Observer:
         self._stopped = False
         try:
             self._registry = SchemaRegistry(list(schemas))
-            effective = config.under(tool, self._host.environment())
+            effective = self._host.resolve(tool, config)
             if effective.enabled:
                 self._providers = self._host.capture(tool, effective, exporter_factory)
                 self._host.register(self)

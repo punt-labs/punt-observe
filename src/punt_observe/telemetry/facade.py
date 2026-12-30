@@ -31,7 +31,7 @@ def open_telemetry(
 ) -> Telemetry:
     """Open failure-isolated capture, or a resource-free disabled facade."""
     try:
-        effective = config.under(tool, LocalHost().environment())
+        effective = LocalHost().resolve(tool, config)
     except Exception:
         effective = TelemetryConfig(enabled=False)
     cls = Telemetry if effective.enabled else NoopTelemetry

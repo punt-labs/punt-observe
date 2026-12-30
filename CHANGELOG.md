@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Move internal telemetry names: the public classes and `open_telemetry` are
+  imported from `punt_observe.telemetry` (implemented in `telemetry.facade`),
+  and `telemetry.config.resolve` is now `TelemetryConfig.under`.
 - Wait up to 8 seconds for other processes while setting up the local telemetry
   store, instead of turning telemetry off when processes start together.
 - Adopt the Punt Labs CI standard: add PR-only concurrency cancellation,

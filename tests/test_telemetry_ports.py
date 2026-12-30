@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import TYPE_CHECKING, cast
+from pathlib import Path
+from typing import TYPE_CHECKING, cast, get_type_hints
+from unittest.mock import Mock
 
 import pytest
 
+from punt_observe.telemetry import Telemetry, open_telemetry
 from punt_observe.telemetry.api import Observer
 from punt_observe.telemetry.config import TelemetryConfig
 
@@ -20,8 +23,8 @@ class _Host:
         self.captures: list[str] = []
         self.warnings: list[str] = []
 
-    def environment(self) -> Mapping[str, str]:
-        return self._environment
+    def resolve(self, tool: str, config: TelemetryConfig) -> TelemetryConfig:
+        return config.under(tool, self._environment)
 
     def capture(self, tool: str, config: object, exporter_factory: object) -> object:
         self.captures.append(tool)
@@ -83,3 +86,27 @@ def test_network_export_needs_consent_from_config(
 def test_an_unsafe_tool_name_is_rejected() -> None:
     with pytest.raises(ValueError, match="invalid tool name"):
         TelemetryConfig().under("../escape", {})
+
+
+@pytest.mark.parametrize("direct", [False, True])
+def test_no_home_directory_means_no_capture(
+    direct: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def no_home() -> Path:
+        raise RuntimeError("no home")
+
+    monkeypatch.setattr(Path, "home", no_home)
+    factory = Mock()
+    config = TelemetryConfig(
+        exporter="otlp", otlp_endpoint="http://unused", otlp_consent=True
+    )
+    build = Telemetry if direct else open_telemetry
+
+    build("my-tool", [], config, exporter_factory=factory)
+
+    factory.assert_not_called()
+
+
+def test_public_signatures_resolve_their_type_hints() -> None:
+    assert "exporter_factory" in get_type_hints(Telemetry.__init__)
+    assert get_type_hints(Telemetry)

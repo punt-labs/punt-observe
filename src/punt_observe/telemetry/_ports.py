@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 from typing import TYPE_CHECKING, Protocol
 
 if TYPE_CHECKING:
@@ -46,8 +45,8 @@ class Pipeline(Protocol):
 class Host(Protocol):
     """The process and machine around one instrumented tool."""
 
-    def environment(self) -> Mapping[str, str]:
-        """Return the variables that can switch capture off."""
+    def resolve(self, tool: str, config: TelemetryConfig) -> TelemetryConfig:
+        """Apply the controls of this process; raise to prevent capture."""
         ...
 
     def capture(
