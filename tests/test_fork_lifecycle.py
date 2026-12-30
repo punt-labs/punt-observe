@@ -17,8 +17,6 @@ from opentelemetry.sdk.metrics import MeterProvider
 from opentelemetry.sdk.metrics.export import InMemoryMetricReader
 from opentelemetry.sdk.trace import TracerProvider
 
-from punt_observe.telemetry import _fork, providers
-
 # Runs in its own interpreter with an injected OTLP exporter. argv: scenario.
 _SCRIPT = """
 import gc, json, os, signal, sys, threading, time
@@ -336,7 +334,7 @@ def test_child_forks_when_the_sdk_service_id_lock_was_held(tmp_path: Path) -> No
     assert _values(rows, "child", "point") == [10]
 
 
-@pytest.mark.skipif(not _HAS_SERVICE_ID_LOCK, reason="SDK has no such lock")
+@pytest.mark.skipif(_SDK_VERSION < (1, 44), reason="SDK has no tracer fork hook")
 def test_sdk_tracer_fork_hook_still_takes_the_service_id_lock_reset_at_fork(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -350,28 +348,64 @@ def test_sdk_tracer_fork_hook_still_takes_the_service_id_lock_reset_at_fork(
     lock.__enter__.assert_called()
 
 
+# Imports telemetry against an SDK of the given version that lacks one lock, then
+# forks. argv: claimed SDK version, lock name.
+_MISSING_LOCK_SCRIPT = """
+import logging, os, sys
+
+import opentelemetry.sdk.resources as sdk_resources
+import opentelemetry.sdk.version as sdk_version
+from opentelemetry.sdk.metrics import MeterProvider
+
+version, name = sys.argv[1:]
+sdk_version.__version__ = version
+owner = MeterProvider if hasattr(MeterProvider, name) else sdk_resources
+if hasattr(owner, name):
+    delattr(owner, name)
+logging.basicConfig(format="%(process)d %(message)s")
+print(os.getpid(), flush=True)
+
+from punt_observe.telemetry._diagnostics import warn
+import punt_observe.telemetry
+
+pid = os.fork()
+if pid == 0:
+    warn("probe")
+    os._exit(1 if hasattr(owner, name) else 0)
+assert os.waitpid(pid, 0)[1] == 0
+"""
+
+
 @pytest.mark.parametrize(
-    ("owner", "name", "version", "warned"),
+    ("version", "name", "reported"),
     [
-        (MeterProvider, "_all_metric_readers_lock", (1, 39), True),
-        (sdk_resources, "_service_instance_id_lock", (1, 43), True),
-        (sdk_resources, "_service_instance_id_lock", (1, 42), False),
+        ("1.39.0", "_all_metric_readers_lock", True),
+        ("1.43.0", "_service_instance_id_lock", True),
+        ("1.42.0", "_service_instance_id_lock", False),
     ],
 )
-def test_a_missing_sdk_lock_is_reported_where_the_sdk_should_have_it(
-    monkeypatch: pytest.MonkeyPatch,
-    caplog: pytest.LogCaptureFixture,
-    owner: object,
-    name: str,
-    version: tuple[int, int],
-    warned: bool,
+def test_a_missing_sdk_lock_is_named_once_where_the_sdk_should_have_it(
+    tmp_path: Path, version: str, name: str, reported: bool
 ) -> None:
-    monkeypatch.setattr(providers, "_SDK_VERSION", version, raising=False)
-    monkeypatch.delattr(owner, name, raising=False)
-    cast(Any, _fork)._registry.after_fork()
-    messages = [record.getMessage() for record in caplog.records]
-    assert ("Telemetry dropped: sdk_lock_missing" in messages) is warned
-    assert not hasattr(owner, name)
+    result = subprocess.run(
+        [sys.executable, "-c", _MISSING_LOCK_SCRIPT, version, name],
+        env={"HOME": str(tmp_path), "PATH": os.environ["PATH"]},
+        cwd=tmp_path,
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    parent = result.stdout.strip()
+    logged = [
+        line.split(" ", 1) for line in result.stderr.splitlines() if "Telemetry" in line
+    ]
+    named = [pid for pid, message in logged if name in message]
+    assert named == ([parent] if reported else [])
+    # The child's own drop warnings are not rate limited away.
+    assert [message for pid, message in logged if pid != parent] == [
+        "Telemetry dropped: probe"
+    ]
 
 
 def test_child_that_records_nothing_still_shuts_its_exporter_down(

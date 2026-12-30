@@ -120,14 +120,15 @@ two in the child:
 - `MeterProvider._all_metric_readers_lock`, shared by every `MeterProvider`. SDK
   1.39 never replaces it, and newer SDKs do only from the hook of a provider still
   alive.
-- `opentelemetry.sdk.resources._service_instance_id_lock`, from SDK 1.43. The SDK
-  never replaces it and takes it in the fork hook of every provider.
+- `opentelemetry.sdk.resources._service_instance_id_lock`, which exists from SDK
+  1.43. From 1.44 the fork hook of every provider takes it. The SDK never
+  replaces it.
 
-A test fails if the SDK renames either. At run time a lock missing from a version
-that should have it is reported as `sdk_lock_missing`.
+A test fails if the SDK renames either. A lock missing from a version that should
+have it is named in one warning when `punt_observe.telemetry` is imported.
 
 Not covered: a provider the host application builds before it imports
-`punt_observe`. Its fork hook runs before ours, so it can still hang in `os.fork`
+`punt_observe.telemetry`. Its fork hook runs before ours, so it can still hang in `os.fork`
 on a held service instance id lock. Import `punt_observe.telemetry` first.
 
 The timer override relies on the SDK's private `_ticker`; the nested-fork test

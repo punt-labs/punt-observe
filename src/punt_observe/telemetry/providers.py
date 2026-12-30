@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import importlib
+import logging
 import os
 import threading
 import time
 from collections.abc import Callable, Sequence
-from contextlib import ExitStack
+from contextlib import ExitStack, suppress
 from dataclasses import dataclass
 from functools import partial
 from typing import Any, cast, final, override
@@ -75,12 +76,19 @@ class _SdkLock:
     name: str
     since: tuple[int, int]
 
+    def report_if_missing(self) -> None:
+        """Name a lock this SDK version should have, outside the drop limiter."""
+        if not hasattr(self.owner, self.name) and self.since <= _SDK_VERSION:
+            with suppress(Exception):
+                logging.getLogger(__name__).warning(
+                    "Telemetry cannot free an SDK lock after fork: %s is missing",
+                    self.name,
+                )
+
     def reset_after_fork(self) -> None:
-        """Give the child a lock no parent thread can be holding, or report it."""
+        """Give the child a lock no parent thread can be holding."""
         if hasattr(self.owner, self.name):
             setattr(self.owner, self.name, threading.Lock())
-        elif self.since <= _SDK_VERSION:
-            warn("sdk_lock_missing")
 
 
 # Registered for the life of the process: a child needs these even when no
@@ -91,6 +99,7 @@ _sdk_locks = (
     _SdkLock(sdk_resources, "_service_instance_id_lock", (1, 43)),
 )
 for _sdk_lock in _sdk_locks:
+    _sdk_lock.report_if_missing()  # Now, not in the hook: a log handler may block.
     register(_sdk_lock)
 
 
