@@ -51,7 +51,7 @@ The `main` branch protection ruleset requires two checks with no path filters:
 | Kind | Selector | Applies |
 | --- | --- | --- |
 | Unit and component | `make test` (`uv run pytest`) | Yes. Redaction oracle, Hypothesis property tests, schema validation, SQLite store, OTLP privacy. |
-| Subprocess | Part of `make test` (`test_exit_flush.py`, `test_shared_fork_hook.py`, `test_sqlite_concurrency.py`) and `make smoke` | Yes. Exercises real forked children and multi-process SQLite/flock contention in isolated temp directories. |
+| Subprocess | Part of `make test` (`test_exit_flush.py`, `test_fork_lifecycle.py`, `test_fork_metrics.py`, `test_shared_fork_hook.py`, `test_sqlite_concurrency.py`) and `make smoke` | Yes. Exercises real forked children and multi-process SQLite/flock contention in isolated temp directories. |
 | End-to-end | `make smoke` (`smoke/run_package.py`) | Yes. Installs the exact built wheel (+ `otlp` extra) into a clean venv and drives logging, telemetry, fork, pruning, off switches, concurrency, and loopback OTLP protobuf export. |
 | Domain | `tests/test_smoke_gates.py`, `tests/test_release_verification.py`, `tests/test_ci_workflows.py` | Yes. Verifies smoke gate failure modes, registry SHA-256 verification, and workflow contracts. |
 | Live | — | Does not apply. `punt-observe` is a local library with no external provider APIs; OTLP export is verified against a local loopback HTTP collector. |

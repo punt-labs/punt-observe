@@ -425,7 +425,7 @@ def _record_created[T](
     "failure",
     [
         "BatchSpanProcessor",
-        "PeriodicExportingMetricReader",
+        "_OwnedReader",
         "MeterProvider",
         "PeriodicPruner",
     ],
@@ -440,8 +440,8 @@ def test_failed_provider_setup_closes_store_and_started_workers(
         ("SQLiteStore", _record_created(SQLiteStore, stores)),
         ("BatchSpanProcessor", _record_created(BatchSpanProcessor, processors)),
         (
-            "PeriodicExportingMetricReader",
-            _record_created(PeriodicExportingMetricReader, readers),
+            "_OwnedReader",
+            _record_created(cast(Any, providers)._OwnedReader, readers),
         ),
     ):
         monkeypatch.setattr(providers, name, factory)
