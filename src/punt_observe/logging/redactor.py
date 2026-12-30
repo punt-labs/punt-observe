@@ -7,11 +7,40 @@ These are the rules alone: they read nothing from the process or the machine.
 from __future__ import annotations
 
 import re
+import unicodedata
 from collections import Counter
 from typing import ClassVar
 
 import punt_observe.logging.authority_mask as authority_mask
-from punt_observe.logging.log_form import log_form
+
+_UNSAFE = frozenset({"Cc", "Cf", "Zl", "Zp"})
+
+
+def _shortened(scheme: str, netloc: str, path: str) -> str:
+    """Return the log form ``scheme://host[:port]/…(segments=N)`` of a URL.
+
+    A secret can live in any path segment and no heuristic recognizes every token
+    (a JWT, padded base64, a short code), so a log shows how many segments a path
+    had and nothing of what they said.
+    """
+    count = len([part for part in path.split("/") if part])
+    return f"{_safe(scheme)}://{_safe(netloc)}/…(segments={count})"
+
+
+def _safe(text: str) -> str:
+    """Escape the control, format and separator characters in *text*.
+
+    ``UrlSyntax`` refuses them, so only the tolerant reading of a refused URL
+    can carry one here; they must not reorder or forge a log line.
+    """
+    return "".join(_escaped(ch) for ch in text)
+
+
+def _escaped(ch: str) -> str:
+    r"""Return *ch*, or its ``\xNN`` / ``\uNNNN`` escape when it is unsafe."""
+    if unicodedata.category(ch) not in _UNSAFE:
+        return ch
+    return f"\\x{ord(ch):02x}" if ord(ch) <= 0xFF else f"\\u{ord(ch):04x}"
 
 
 class Redaction:
@@ -343,4 +372,4 @@ class Redaction:
         path = match.group("path")
         if cls._FORM.fullmatch(path):
             return f"{match.group('scheme')}://{host}{path}"
-        return log_form(match.group("scheme"), host, path)
+        return _shortened(match.group("scheme"), host, path)
