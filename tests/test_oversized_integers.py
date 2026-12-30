@@ -11,7 +11,6 @@ import threading
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any
 
 import pytest
 from opentelemetry.proto.collector.metrics.v1.metrics_service_pb2 import (
@@ -22,11 +21,8 @@ from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import (
 )
 
 from punt_observe.telemetry import (
-    BoolAttr,
     CountAttr,
     DurationAttr,
-    EnumAttr,
-    HashAttr,
     IntAttr,
     LengthAttr,
     SchemaRegistry,
@@ -347,11 +343,6 @@ def test_bounds_touching_the_64_bit_edges_are_accepted() -> None:
     )
 
 
-class _Unbounded(IntAttr):
-    def admit(self, value: object) -> int | None:
-        return value if isinstance(value, int) else None
-
-
 class _Wide(int):
     pass
 
@@ -366,62 +357,10 @@ class _LyingInt(int):
     [2**70, _Wide(2**70), _LyingInt(2**70)],
     ids=["int", "int-subclass", "lying-int"],
 )
-def test_a_consumer_attribute_cannot_admit_an_integer_past_64_bits(huge: int) -> None:
+def test_an_integer_attribute_cannot_admit_an_integer_past_64_bits(huge: int) -> None:
     registry = SchemaRegistry(
-        [SignalSchema("test.cli.run", 1, "span", {"big": _Unbounded()})]
+        [SignalSchema("test.cli.run", 1, "span", {"big": IntAttr()})]
     )
     assert registry.validate("test.cli.run", 1, {"big": _HIGHEST}) == {"big": _HIGHEST}
     refused = registry.validate("test.cli.run", 1, {"big": huge})
     assert refused == "wrong_type_or_range"
-
-
-def test_otlp_never_sees_a_wide_integer_from_a_consumer_attribute(
-    collector: Collector, caplog: pytest.LogCaptureFixture
-) -> None:
-    caplog.set_level(logging.WARNING)
-    schema = SignalSchema("test.cli.run", 1, "span", {"big": _Unbounded()})
-    telemetry = open_telemetry("test", [schema], _otlp(collector))
-    for value in (_HIGHEST, 2**70):
-        with telemetry.span("test.cli.run", 1, big=value):
-            pass
-    telemetry.shutdown(5)
-    assert collector.spans == [_HIGHEST]
-    assert caplog.messages == ["Telemetry dropped: wrong_type_or_range"]
-
-
-def _overriding(kind: type, result: object, **declared: object) -> Any:
-    def admit(self: object, value: object) -> object:
-        return result
-
-    return type("Overriding", (kind,), {"admit": admit})(**declared)
-
-
-_TEXT = "caller text"
-_REFUSED = "wrong_type_or_range"
-
-
-@pytest.mark.parametrize(
-    ("spec", "value", "expected"),
-    [
-        (_overriding(IntAttr, _TEXT), 5, {"a": 5}),
-        (_overriding(IntAttr, _TEXT), _TEXT, _REFUSED),
-        (_overriding(IntAttr, _TEXT), 1.5, _REFUSED),
-        (_overriding(IntAttr, _TEXT), _Wide(5), _REFUSED),
-        (_overriding(IntAttr, 10**6, max=5), "not an int", _REFUSED),
-        (_overriding(IntAttr, 10**6, max=5), 3, {"a": 3}),
-        (_overriding(IntAttr, 10**6, max=5), 9, _REFUSED),
-        (_overriding(CountAttr, _TEXT), -1, _REFUSED),
-        (_overriding(BoolAttr, _TEXT), True, {"a": True}),
-        (_overriding(BoolAttr, _TEXT), _TEXT, _REFUSED),
-        (_overriding(EnumAttr, _TEXT, values=("ok",)), "ok", {"a": "ok"}),
-        (_overriding(EnumAttr, _TEXT, values=("ok",)), "no", _REFUSED),
-        (_overriding(DurationAttr, _TEXT), 5, {"a": 5}),
-        (_overriding(DurationAttr, _TEXT), -1, _REFUSED),
-        (_overriding(HashAttr, _TEXT), "raw id", "wrong_hash"),
-    ],
-)
-def test_a_consumer_override_of_admit_is_ignored(
-    spec: Any, value: object, expected: object
-) -> None:
-    registry = SchemaRegistry([SignalSchema("test.cli.run", 1, "span", {"a": spec})])
-    assert registry.validate("test.cli.run", 1, {"a": value}) == expected

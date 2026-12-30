@@ -9,8 +9,10 @@
   the range are rejected when the schema is declared.
 - Report an integer too large for a float, given as a duration or a
   measurement, as out of range instead of as an internal telemetry failure.
-- Mark the attribute classes `@final`, except `IntAttr`, which the other integer
-  attribute classes extend.
+- Refuse caller-defined attribute types: `SignalSchema` raises `ValueError` for
+  any attribute spec that is not exactly one of the built-in types, subclasses
+  included. The built-in classes are marked `@final`, except `IntAttr`, which
+  `CountAttr`, `SizeAttr` and `LengthAttr` extend.
 - Count each measurement once across `fork`: a child no longer exports the
   counter and histogram points its parent had not yet written.
 - Fix forked processes: a grandchild's `fork` no longer deadlocks, a failed

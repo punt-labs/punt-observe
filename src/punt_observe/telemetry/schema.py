@@ -7,7 +7,7 @@ import sys
 from collections.abc import Mapping
 from dataclasses import InitVar, dataclass, field
 from types import MappingProxyType
-from typing import Any, ClassVar, Literal, cast, final
+from typing import ClassVar, Literal, cast, final
 
 from punt_observe.telemetry._hash_provenance import HASH_TOKEN
 from punt_observe.telemetry._int64 import INT64
@@ -73,7 +73,11 @@ class BoolAttr:
 
 @dataclass(frozen=True, slots=True)
 class IntAttr:
-    """Allow a signed 64-bit integer within inclusive bounds and declared units."""
+    """Allow a signed 64-bit integer within inclusive bounds and declared units.
+
+    Only CountAttr, SizeAttr and LengthAttr build on it. SignalSchema refuses any
+    other subclass.
+    """
 
     unit: str = "1"
     min: int | None = None
@@ -187,21 +191,30 @@ def usable_measurement(value: object) -> float | None:
     return float(value) if type(value) is int and value not in INT64 else value
 
 
-def _admitted(spec: AttributeSpec, value: object) -> Value | None:
-    """Apply the built-in class's admit, so a subclass override changes nothing."""
-    built_ins = (EnumAttr, BoolAttr, IntAttr, DurationAttr, HashAttr)
-    built_in = next(kind for kind in type(spec).__mro__ if kind in built_ins)
-    return cast("Value | None", cast(Any, built_in).admit(spec, value))
-
-
 type AttributeSpec = EnumAttr | BoolAttr | IntAttr | DurationAttr | HashAttr
 type Value = str | bool | int | float
 type Kind = Literal["span", "event", "counter", "histogram"]
+
+# The closed set, matched by exact type: a subclass could admit what OTel must not see.
+_ATTRIBUTE_TYPES = (
+    EnumAttr,
+    BoolAttr,
+    IntAttr,
+    CountAttr,
+    SizeAttr,
+    LengthAttr,
+    DurationAttr,
+    HashAttr,
+)
 
 
 @dataclass(frozen=True, slots=True)
 class SignalSchema:
     """Declare a versioned signal and its attribute allowlist.
+
+    Each attribute spec is an instance of EnumAttr, BoolAttr, IntAttr, CountAttr,
+    SizeAttr, LengthAttr, DurationAttr or HashAttr. Caller-defined attribute
+    types, subclasses of these included, are refused.
 
     Raises:
         ValueError: The name, version, kind or attribute definition is invalid.
@@ -217,9 +230,10 @@ class SignalSchema:
 
     def __post_init__(self) -> None:
         self._require_identity()
-        for key, spec in self.attributes.items():
+        attributes = dict(self.attributes)  # keep exactly what was validated
+        for key, spec in attributes.items():
             self._require_attribute(key, spec)
-        object.__setattr__(self, "attributes", MappingProxyType(dict(self.attributes)))
+        object.__setattr__(self, "attributes", MappingProxyType(attributes))
 
     def _require_identity(self) -> None:
         if (
@@ -235,10 +249,7 @@ class SignalSchema:
     def _require_attribute(self, key: str, spec: AttributeSpec) -> None:
         if not re.fullmatch(r"[a-z][a-z0-9_]*", key):
             raise ValueError("invalid attribute name")
-        if not isinstance(
-            cast(object, spec),
-            EnumAttr | BoolAttr | IntAttr | DurationAttr | HashAttr,
-        ):
+        if type(cast(object, spec)) not in _ATTRIBUTE_TYPES:
             raise ValueError("unknown attribute specification")
         if isinstance(spec, IntAttr):
             spec.require_valid()
@@ -270,7 +281,7 @@ class SchemaRegistry:
             spec = schema.attributes.get(key)
             if spec is None:
                 return "unknown_attribute"
-            admitted = _admitted(spec, value)
+            admitted = spec.admit(value)
             if admitted is None:
                 return (
                     "wrong_hash"
