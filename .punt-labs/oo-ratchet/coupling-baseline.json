@@ -189,11 +189,11 @@
     "avg_lcom": 0.0
   },
   "src/punt_observe/telemetry/providers.py": {
-    "efferent_coupling": 9.0,
+    "efferent_coupling": 10.0,
     "public_names": 1.0,
     "circular_imports": 0.0,
-    "max_lcom": 0.0,
-    "avg_lcom": 0.0
+    "max_lcom": 0.429,
+    "avg_lcom": 0.143
   },
   "src/punt_observe/telemetry/salt.py": {
     "efferent_coupling": 3.0,

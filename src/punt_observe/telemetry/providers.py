@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import threading
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import ExitStack
-from typing import Any, cast
+from typing import Any, Self, cast
 
+from opentelemetry.context import Context
+from opentelemetry.metrics import Meter
 from opentelemetry.sdk.metrics import (
     AlwaysOffExemplarFilter,
     Counter,
@@ -29,6 +31,7 @@ from opentelemetry.sdk.trace.export import (
     SpanExporter,
     SpanExportResult,
 )
+from opentelemetry.trace import Span, Tracer
 
 import punt_observe.telemetry.otlp as otlp
 from punt_observe._private_fs import PrivatePaths
@@ -38,6 +41,7 @@ from punt_observe.telemetry._fork import register, unregister
 from punt_observe.telemetry._pruning import PeriodicPruner
 from punt_observe.telemetry._sdk import private_meter_options
 from punt_observe.telemetry.config import ExporterFactory, TelemetryConfig
+from punt_observe.telemetry.schema import Value
 from punt_observe.telemetry.sqlite_exporter import (
     SQLiteMetricExporter,
     SQLiteSpanExporter,
@@ -63,8 +67,12 @@ class _PrivateResource(Resource):
 class _GuardedSpanExporter(SpanExporter):
     """Report network exporter failures without exposing payloads or exceptions."""
 
-    def __init__(self, exporter: SpanExporter) -> None:
+    _exporter: SpanExporter
+
+    def __new__(cls, exporter: SpanExporter) -> Self:
+        self = super().__new__(cls)
         self._exporter = exporter
+        return self
 
     def export(self, spans: Sequence[ReadableSpan]) -> SpanExportResult:
         """Export a batch or report its failure outside the telemetry pipeline."""
@@ -84,14 +92,19 @@ class _GuardedSpanExporter(SpanExporter):
 class _DeltaMetricExporter(MetricExporter):
     """Request deltas consistently for local, network and injected exporters."""
 
-    def __init__(self, exporter: MetricExporter) -> None:
-        super().__init__(
+    _exporter: MetricExporter
+
+    @classmethod
+    def wrapping(cls, exporter: MetricExporter) -> Self:
+        """Wrap a selected exporter; the SDK base keeps its own constructor."""
+        self = cls(
             preferred_temporality={
                 Counter: AggregationTemporality.DELTA,
                 Histogram: AggregationTemporality.DELTA,
             }
         )
         self._exporter = exporter
+        return self
 
     def export(
         self,
@@ -125,17 +138,32 @@ class _DeltaMetricExporter(MetricExporter):
 class Providers:
     """Own private resource, exporters, workers and their shared storage."""
 
-    def __init__(
-        self,
+    _store: SQLiteStore | None
+    _pruner: PeriodicPruner | None
+    _pruning_stopped: bool
+    _exit_lock: threading.Lock
+    _exit_flush: ExitFlush | None
+    _shutdown_started: bool
+    _traces: TracerProvider
+    _processor: BatchSpanProcessor
+    _reader: PeriodicExportingMetricReader
+    _metrics: MeterProvider
+    _tracer: Tracer
+    _meter: Meter
+
+    def __new__(
+        cls,
         tool: str,
         config: TelemetryConfig,
         exporter_factory: ExporterFactory | None = None,
-    ) -> None:
-        self.store: SQLiteStore | None = None
-        self._pruner: PeriodicPruner | None = None
+    ) -> Self:
+        """Open the pipeline, undoing every step already taken if one fails."""
+        self = super().__new__(cls)
+        self._store = None
+        self._pruner = None
         self._pruning_stopped = False
         self._exit_lock = threading.Lock()
-        self._exit_flush: ExitFlush | None = None
+        self._exit_flush = None
         self._shutdown_started = False
         with ExitStack() as cleanup:
             resource_attrs: dict[str, str | int] = {
@@ -154,15 +182,15 @@ class Providers:
             if selected is not None:
                 selected = (_GuardedSpanExporter(selected[0]), selected[1])
             else:
-                self.store = SQLiteStore(
+                self._store = SQLiteStore(
                     PrivatePaths.root(tool) / "telemetry.db",
                     config.retention_days,
                     resource_attrs,
                 )
-                cleanup.callback(_cleanup_failed_setup, self.store.close)
+                cleanup.callback(_cleanup_failed_setup, self._store.close)
                 selected = (
-                    SQLiteSpanExporter(self.store),
-                    SQLiteMetricExporter(self.store),
+                    SQLiteSpanExporter(self._store),
+                    SQLiteMetricExporter(self._store),
                 )
             span_cleanup = cleanup.enter_context(ExitStack())
             span_cleanup.callback(_cleanup_failed_setup, selected[0].shutdown)
@@ -170,12 +198,12 @@ class Providers:
             metric_cleanup.callback(
                 _cleanup_failed_setup, cast(Any, selected[1]).shutdown
             )
-            self.traces = TracerProvider(
+            self._traces = TracerProvider(
                 resource=resource,
                 shutdown_on_exit=False,
                 **cast(dict[str, Any], private_meter_options(TracerProvider)),
             )
-            self.processor = BatchSpanProcessor(
+            self._processor = BatchSpanProcessor(
                 selected[0],
                 max_queue_size=2048,
                 max_export_batch_size=512,
@@ -184,22 +212,22 @@ class Providers:
                 **cast(dict[str, Any], private_meter_options(BatchSpanProcessor)),
             )
             span_cleanup.pop_all()
-            span_cleanup.callback(_cleanup_failed_setup, self.processor.shutdown)
-            self.traces.add_span_processor(self.processor)
+            span_cleanup.callback(_cleanup_failed_setup, self._processor.shutdown)
+            self._traces.add_span_processor(self._processor)
             span_cleanup.pop_all()
-            span_cleanup.callback(_cleanup_failed_setup, self.traces.shutdown)
-            self.reader = PeriodicExportingMetricReader(
-                _DeltaMetricExporter(selected[1]),
+            span_cleanup.callback(_cleanup_failed_setup, self._traces.shutdown)
+            self._reader = PeriodicExportingMetricReader(
+                _DeltaMetricExporter.wrapping(selected[1]),
                 export_interval_millis=60_000,
                 export_timeout_millis=2000,
             )
             metric_cleanup.pop_all()
             metric_cleanup.callback(
-                _cleanup_failed_setup, cast(Any, self.reader).shutdown
+                _cleanup_failed_setup, cast(Any, self._reader).shutdown
             )
-            self.metrics = MeterProvider(
+            self._metrics = MeterProvider(
                 resource=resource,
-                metric_readers=[self.reader],
+                metric_readers=[self._reader],
                 views=(
                     View(instrument_name="*", aggregation=DropAggregation()),
                     View(instrument_name="*", meter_name="punt_observe"),
@@ -208,16 +236,38 @@ class Providers:
                 exemplar_filter=AlwaysOffExemplarFilter(),
             )
             metric_cleanup.pop_all()
-            metric_cleanup.callback(_cleanup_failed_setup, self.metrics.shutdown)
-            self.tracer = self.traces.get_tracer("punt_observe", "1")
-            self.meter = self.metrics.get_meter("punt_observe", "1")
-            if self.store is not None:
-                self._pruner = PeriodicPruner(self.store, _PRUNE_INTERVAL_S)
+            metric_cleanup.callback(_cleanup_failed_setup, self._metrics.shutdown)
+            self._tracer = self._traces.get_tracer("punt_observe", "1")
+            self._meter = self._metrics.get_meter("punt_observe", "1")
+            if self._store is not None:
+                self._pruner = PeriodicPruner(self._store, _PRUNE_INTERVAL_S)
                 cleanup.callback(_cleanup_failed_setup, self._pruner.join)
                 cleanup.callback(self.stop_pruning)
             cleanup.callback(unregister, self)
             register(self)
             cleanup.pop_all()
+        return self
+
+    def start_span(
+        self,
+        name: str,
+        context: Context,
+        attributes: Mapping[str, Value],
+        start_time: int | None = None,
+    ) -> Span:
+        """Start one validated span on the private tracer."""
+        return self._tracer.start_span(
+            name, context=context, attributes=attributes, start_time=start_time
+        )
+
+    def create_instrument(self, name: str, kind: str, unit: str) -> object:
+        """Create the private counter or histogram for one signal."""
+        create = (
+            self._meter.create_counter
+            if kind == "counter"
+            else self._meter.create_histogram
+        )
+        return create(name, unit=unit)
 
     def activate(self) -> None:
         """Retain emitted data until explicit shutdown or bounded process exit."""
@@ -231,10 +281,10 @@ class Providers:
         self._exit_lock = threading.Lock()
         self._exit_flush = None
         self._shutdown_started = False
-        if self.store is not None and not self._pruning_stopped:
+        if self._store is not None and not self._pruning_stopped:
             try:
-                self.store.reset_after_fork()
-                self._pruner = PeriodicPruner(self.store, _PRUNE_INTERVAL_S)
+                self._store.reset_after_fork()
+                self._pruner = PeriodicPruner(self._store, _PRUNE_INTERVAL_S)
             except Exception:
                 warn("sqlite_prune_failed")
 
@@ -257,7 +307,7 @@ class Providers:
             self._shutdown_started = True
         deadline = time.monotonic() + max(0.0, min(timeout_s, 30.0))
         self.stop_pruning()
-        for flush in (self.reader.force_flush, self.traces.force_flush):
+        for flush in (self._reader.force_flush, self._traces.force_flush):
             remaining_ms = int(max(0.0, deadline - time.monotonic()) * 1000)
             if remaining_ms <= 0:
                 break
@@ -267,14 +317,14 @@ class Providers:
             except Exception:
                 warn("flush_failed")
         try:
-            self.traces.shutdown()
+            self._traces.shutdown()
         finally:
             try:
-                self.metrics.shutdown(
+                self._metrics.shutdown(
                     timeout_millis=max(0.0, deadline - time.monotonic()) * 1000
                 )
             finally:
                 if self._pruner is not None:
                     self._pruner.join()
-                if self.store is not None:
-                    self.store.close()
+                if self._store is not None:
+                    self._store.close()

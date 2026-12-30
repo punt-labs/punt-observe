@@ -5,11 +5,13 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Protocol
 
 if TYPE_CHECKING:
-    from opentelemetry.metrics import Meter
-    from opentelemetry.trace import Tracer
+    from collections.abc import Mapping
+
+    from opentelemetry.context import Context
+    from opentelemetry.trace import Span
 
     from punt_observe.telemetry.config import ExporterFactory, TelemetryConfig
-    from punt_observe.telemetry.schema import IdentifierHash
+    from punt_observe.telemetry.schema import IdentifierHash, Value
 
 
 class ForkAware(Protocol):
@@ -23,14 +25,18 @@ class ForkAware(Protocol):
 class Pipeline(Protocol):
     """Private providers that receive validated signals."""
 
-    @property
-    def tracer(self) -> Tracer:
-        """Start validated spans."""
+    def start_span(
+        self,
+        name: str,
+        context: Context,
+        attributes: Mapping[str, Value],
+        start_time: int | None = None,
+    ) -> Span:
+        """Start one validated span."""
         ...
 
-    @property
-    def meter(self) -> Meter:
-        """Create validated instruments."""
+    def create_instrument(self, name: str, kind: str, unit: str) -> object:
+        """Create the counter or histogram for one signal."""
         ...
 
     def activate(self) -> None:

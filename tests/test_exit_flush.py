@@ -11,7 +11,7 @@ import sys
 import sysconfig
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any, cast
 
@@ -231,7 +231,7 @@ if mode == "activate":
 else:
     t.count("exit.cli.count", 1)
     lock = {"fork": _fork.registry._lock, "exit": _exit.registry._lock,
-            "store": bundle.store._lock,
+            "store": bundle._store._lock,
             "diagnostics": _diagnostics.limiter._lock}[mode]
     original = threading.Thread.start
     if mode == "diagnostics":
@@ -457,13 +457,15 @@ def test_shutdown_flushes_both_providers_before_closing_store(
     monkeypatch.setenv("HOME", str(tmp_path))
     telemetry = open_telemetry("exit", [SignalSchema("exit.cli.count", 1, "counter")])
     telemetry.count("exit.cli.count", 1)
-    bundle = cast(Providers | None, cast(Any, telemetry)._providers)
-    assert bundle is not None and bundle.store is not None
+    bundle = cast(Any, telemetry)._providers
+    assert isinstance(bundle, Providers)
+    bundle = cast(Any, bundle)
+    assert bundle._store is not None
     order: list[str] = []
     budgets: list[float] = []
-    metric_flush = bundle.reader.force_flush
-    span_flush = bundle.traces.force_flush
-    close = bundle.store.close
+    metric_flush = cast(Callable[..., bool], bundle._reader.force_flush)
+    span_flush = cast(Callable[..., bool], bundle._traces.force_flush)
+    close = bundle._store.close
 
     def flush_metrics(timeout_millis: float) -> bool:
         order.append("metrics")
@@ -482,9 +484,9 @@ def test_shutdown_flushes_both_providers_before_closing_store(
         close()
 
     _diagnostics.reset_after_fork()
-    monkeypatch.setattr(bundle.reader, "force_flush", flush_metrics)
-    monkeypatch.setattr(bundle.traces, "force_flush", flush_spans)
-    monkeypatch.setattr(bundle.store, "close", close_store)
+    monkeypatch.setattr(bundle._reader, "force_flush", flush_metrics)
+    monkeypatch.setattr(bundle._traces, "force_flush", flush_spans)
+    monkeypatch.setattr(bundle._store, "close", close_store)
     telemetry.shutdown(timeout_s=0.5)
     assert order == ["metrics", "spans", "close"]
     assert 0 < budgets[1] <= budgets[0] <= 500

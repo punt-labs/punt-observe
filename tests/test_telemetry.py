@@ -276,10 +276,10 @@ def test_failures_never_change_result(tmp_path: Path) -> None:
     telemetry = open_telemetry("test", SCHEMAS)
     assert isinstance(telemetry._providers, Providers)
     with patch.object(
-        telemetry._providers.processor.span_exporter, "export", side_effect=OSError
+        telemetry._providers._processor.span_exporter, "export", side_effect=OSError
     ):
         telemetry.event("test.cli.used", 1)
-        assert telemetry._providers.traces.force_flush(timeout_millis=2000)
+        assert telemetry._providers._traces.force_flush(timeout_millis=2000)
     telemetry.shutdown()
     store = SQLiteStore(tmp_path / "full.db", 90, {})
     assert not store.write("INSERT INTO missing VALUES (?)", [(1,)])
@@ -356,10 +356,10 @@ def test_exporter_failure_diagnostics_are_private_and_rate_limited(
             for _ in range(2):
                 if signal == "span":
                     telemetry.event("test.cli.used", 1)
-                    assert telemetry._providers.traces.force_flush()
+                    assert telemetry._providers._traces.force_flush()
                 else:
                     telemetry.count("test.cli.calls", 1)
-                    assert telemetry._providers.reader.force_flush()
+                    assert telemetry._providers._reader.force_flush()
             assert export.call_count == 2
         finally:
             telemetry.shutdown()
@@ -397,7 +397,7 @@ def test_metric_export_contains_only_facade_meter(
     )
     try:
         assert isinstance(telemetry._providers, Providers)
-        sdk = telemetry._providers.metrics.get_meter("opentelemetry-sdk")
+        sdk = telemetry._providers._metrics.get_meter("opentelemetry-sdk")
         sdk.create_counter("otel.test").add(1)
         telemetry.count("test.cli.calls", 1)
     finally:
@@ -416,7 +416,7 @@ def test_bounded_queue_drops_on_saturation() -> None:
     entered = threading.Event()
     telemetry = open_telemetry("test", SCHEMAS)
     assert isinstance(telemetry._providers, Providers)
-    exporter = telemetry._providers.processor.span_exporter
+    exporter = telemetry._providers._processor.span_exporter
     exported: list[int] = []
 
     def blocked(spans: Sequence[ReadableSpan]) -> None:
