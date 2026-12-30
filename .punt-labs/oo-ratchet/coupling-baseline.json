@@ -7,6 +7,13 @@
     "avg_lcom": 0.0
   },
   "src/punt_observe/_private_fs.py": {
+    "efferent_coupling": 1.0,
+    "public_names": 1.0,
+    "circular_imports": 0.0,
+    "max_lcom": 0.0,
+    "avg_lcom": 0.0
+  },
+  "src/punt_observe/_tool_name.py": {
     "efferent_coupling": 0.0,
     "public_names": 1.0,
     "circular_imports": 0.0,
@@ -93,7 +100,7 @@
   "src/punt_observe/telemetry/__init__.py": {
     "efferent_coupling": 3.0,
     "public_names": 15.0,
-    "circular_imports": 1.0,
+    "circular_imports": 0.0,
     "max_lcom": 0.0,
     "avg_lcom": 0.0
   },
@@ -125,6 +132,20 @@
     "max_lcom": 0.0,
     "avg_lcom": 0.0
   },
+  "src/punt_observe/telemetry/_local_host.py": {
+    "efferent_coupling": 4.0,
+    "public_names": 1.0,
+    "circular_imports": 0.0,
+    "max_lcom": 0.0,
+    "avg_lcom": 0.0
+  },
+  "src/punt_observe/telemetry/_ports.py": {
+    "efferent_coupling": 0.0,
+    "public_names": 3.0,
+    "circular_imports": 0.0,
+    "max_lcom": 0.0,
+    "avg_lcom": 0.0
+  },
   "src/punt_observe/telemetry/_pruning.py": {
     "efferent_coupling": 2.0,
     "public_names": 1.0,
@@ -140,15 +161,22 @@
     "avg_lcom": 0.0
   },
   "src/punt_observe/telemetry/api.py": {
-    "efferent_coupling": 6.0,
-    "public_names": 3.0,
-    "circular_imports": 1.0,
-    "max_lcom": 0.111,
-    "avg_lcom": 0.111
+    "efferent_coupling": 2.0,
+    "public_names": 1.0,
+    "circular_imports": 0.0,
+    "max_lcom": 0.103,
+    "avg_lcom": 0.103
   },
   "src/punt_observe/telemetry/config.py": {
     "efferent_coupling": 1.0,
-    "public_names": 2.0,
+    "public_names": 1.0,
+    "circular_imports": 0.0,
+    "max_lcom": 0.0,
+    "avg_lcom": 0.0
+  },
+  "src/punt_observe/telemetry/facade.py": {
+    "efferent_coupling": 4.0,
+    "public_names": 3.0,
     "circular_imports": 0.0,
     "max_lcom": 0.0,
     "avg_lcom": 0.0
@@ -161,9 +189,9 @@
     "avg_lcom": 0.0
   },
   "src/punt_observe/telemetry/providers.py": {
-    "efferent_coupling": 10.0,
+    "efferent_coupling": 9.0,
     "public_names": 1.0,
-    "circular_imports": 1.0,
+    "circular_imports": 0.0,
     "max_lcom": 0.0,
     "avg_lcom": 0.0
   },

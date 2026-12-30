@@ -4,29 +4,28 @@ from __future__ import annotations
 
 import os
 import threading
-from typing import Protocol
+from typing import TYPE_CHECKING
 from weakref import WeakSet
 
 from punt_observe.telemetry._diagnostics import reset_after_fork as reset_diagnostics
 from punt_observe.telemetry._diagnostics import warn
 from punt_observe.telemetry._exit import reset_after_fork as reset_exit
 
+if TYPE_CHECKING:
+    from punt_observe.telemetry._ports import ForkAware
 
-class _ForkAware(Protocol):
-    def reset_after_fork(self) -> None: ...
 
-
-_instances: WeakSet[_ForkAware] = WeakSet()
+_instances: WeakSet[ForkAware] = WeakSet()
 _lock = threading.Lock()
 
 
-def register(instance: _ForkAware) -> None:
+def register(instance: ForkAware) -> None:
     """Weakly track a live instance without adding another process-wide hook."""
     with _lock:
         _instances.add(instance)
 
 
-def unregister(instance: _ForkAware) -> None:
+def unregister(instance: ForkAware) -> None:
     """Stop resetting an instance as soon as shutdown begins."""
     with _lock:
         _instances.discard(instance)

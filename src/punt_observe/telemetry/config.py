@@ -2,14 +2,19 @@
 
 from __future__ import annotations
 
-import os
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Literal
 
-from punt_observe._private_fs import PrivatePaths
+from punt_observe._tool_name import require_tool_name
 
 if TYPE_CHECKING:
-    from punt_observe.telemetry.providers import ExporterFactory
+    from opentelemetry.sdk.metrics.export import MetricExporter
+    from opentelemetry.sdk.trace.export import SpanExporter
+
+type ExporterFactory = Callable[[str], tuple[SpanExporter, MetricExporter]]
+
+_OFF = frozenset({"off", "0", "false", "no"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -35,18 +40,22 @@ class TelemetryConfig:
         if self.exporter not in ("sqlite", "otlp"):
             raise ValueError("unknown exporter")
 
+    def under(self, tool: str, environment: Mapping[str, str]) -> TelemetryConfig:
+        """Apply any-off-wins controls and require config-only network consent.
 
-def resolve(tool: str, config: TelemetryConfig) -> TelemetryConfig:
-    """Apply any-off-wins controls and require config-only network consent."""
-    PrivatePaths.root(tool)
-    off = {"off", "0", "false", "no"}
-    enabled = config.enabled and not any(
-        os.environ.get(key, "").strip().lower() in off
-        for key in ("PUNT_TELEMETRY", f"{tool.upper().replace('-', '_')}_TELEMETRY")
-    )
-    endpoint = os.environ.get("PUNT_TELEMETRY_OTLP_ENDPOINT", config.otlp_endpoint)
-    selected = os.environ.get("PUNT_TELEMETRY_EXPORTER", config.exporter)
-    exporter: Literal["sqlite", "otlp"] = (
-        "otlp" if selected == "otlp" and config.otlp_consent and endpoint else "sqlite"
-    )
-    return replace(config, enabled=enabled, exporter=exporter, otlp_endpoint=endpoint)
+        Raises:
+            ValueError: The tool name is not a bounded lowercase slug.
+        """
+        prefix = require_tool_name(tool).upper().replace("-", "_")
+        enabled = self.enabled and not any(
+            environment.get(key, "").strip().lower() in _OFF
+            for key in ("PUNT_TELEMETRY", f"{prefix}_TELEMETRY")
+        )
+        endpoint = environment.get("PUNT_TELEMETRY_OTLP_ENDPOINT", self.otlp_endpoint)
+        selected = environment.get("PUNT_TELEMETRY_EXPORTER", self.exporter)
+        exporter: Literal["sqlite", "otlp"] = (
+            "otlp"
+            if selected == "otlp" and self.otlp_consent and endpoint
+            else "sqlite"
+        )
+        return replace(self, enabled=enabled, exporter=exporter, otlp_endpoint=endpoint)

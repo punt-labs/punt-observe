@@ -5,6 +5,7 @@ from __future__ import annotations
 # pyright: reportPrivateUsage=false
 import json
 import logging
+import os
 import sqlite3
 import stat
 import threading
@@ -43,7 +44,7 @@ from punt_observe.telemetry import (
     open_telemetry,
 )
 from punt_observe.telemetry._sdk import private_meter_options
-from punt_observe.telemetry.config import resolve
+from punt_observe.telemetry.providers import Providers
 from punt_observe.telemetry.salt import hash_identifier, load_salt
 from punt_observe.telemetry.sqlite_exporter import SQLiteStore
 
@@ -193,10 +194,10 @@ def test_config_disabled_and_consent(
     assert not (tmp_path / ".punt-labs").exists()
     monkeypatch.setenv("PUNT_TELEMETRY", "on")
     monkeypatch.setenv("TEST_TELEMETRY", "off")
-    assert not resolve("test", TelemetryConfig()).enabled
+    assert not TelemetryConfig().under("test", os.environ).enabled
     monkeypatch.setenv("PUNT_TELEMETRY_EXPORTER", "otlp")
     monkeypatch.setenv("PUNT_TELEMETRY_OTLP_ENDPOINT", "http://localhost:4318")
-    assert resolve("test", TelemetryConfig()).exporter == "sqlite"
+    assert TelemetryConfig().under("test", os.environ).exporter == "sqlite"
 
 
 def test_sqlite_all_signals_and_privacy(tmp_path: Path) -> None:
@@ -273,7 +274,7 @@ def test_failures_never_change_result(tmp_path: Path) -> None:
         telemetry.shutdown()
         assert result == 42
     telemetry = open_telemetry("test", SCHEMAS)
-    assert telemetry._providers is not None
+    assert isinstance(telemetry._providers, Providers)
     with patch.object(
         telemetry._providers.processor.span_exporter, "export", side_effect=OSError
     ):
@@ -306,7 +307,7 @@ def test_exporter_swap_and_bounded_shutdown(tmp_path: Path) -> None:
     assert exporter.batches
     assert not (tmp_path / ".punt-labs/test/telemetry.db").exists()
     telemetry = open_telemetry("test", SCHEMAS)
-    assert telemetry._providers is not None
+    assert isinstance(telemetry._providers, Providers)
     done = threading.Event()
     with patch.object(
         telemetry._providers, "shutdown", side_effect=lambda: done.wait(2)
@@ -351,7 +352,7 @@ def test_exporter_failure_diagnostics_are_private_and_rate_limited(
             ),
         )
         try:
-            assert telemetry._providers is not None
+            assert isinstance(telemetry._providers, Providers)
             for _ in range(2):
                 if signal == "span":
                     telemetry.event("test.cli.used", 1)
@@ -395,7 +396,7 @@ def test_metric_export_contains_only_facade_meter(
         ),
     )
     try:
-        assert telemetry._providers is not None
+        assert isinstance(telemetry._providers, Providers)
         sdk = telemetry._providers.metrics.get_meter("opentelemetry-sdk")
         sdk.create_counter("otel.test").add(1)
         telemetry.count("test.cli.calls", 1)
@@ -414,7 +415,7 @@ def test_bounded_queue_drops_on_saturation() -> None:
     gate = threading.Event()
     entered = threading.Event()
     telemetry = open_telemetry("test", SCHEMAS)
-    assert telemetry._providers is not None
+    assert isinstance(telemetry._providers, Providers)
     exporter = telemetry._providers.processor.span_exporter
     exported: list[int] = []
 
@@ -468,9 +469,9 @@ def test_any_off_wins(
 ) -> None:
     monkeypatch.setenv("PUNT_TELEMETRY", "off" if global_off else "on")
     monkeypatch.setenv("MY_TOOL_TELEMETRY", "off" if tool_off else "on")
-    assert resolve("my-tool", TelemetryConfig(enabled=not config_off)).enabled == (
-        not (config_off or global_off or tool_off)
-    )
+    assert TelemetryConfig(enabled=not config_off).under(
+        "my-tool", os.environ
+    ).enabled == (not (config_off or global_off or tool_off))
 
 
 def test_otlp_without_consent_and_missing_extra(tmp_path: Path) -> None:

@@ -31,20 +31,18 @@ from opentelemetry.sdk.trace.export import (
 )
 
 from punt_observe._private_fs import PrivatePaths
-from punt_observe.telemetry import otlp
 from punt_observe.telemetry._diagnostics import warn
 from punt_observe.telemetry._exit import ExitFlush
 from punt_observe.telemetry._fork import register, unregister
 from punt_observe.telemetry._pruning import PeriodicPruner
 from punt_observe.telemetry._sdk import private_meter_options
-from punt_observe.telemetry.config import TelemetryConfig
+from punt_observe.telemetry.config import ExporterFactory, TelemetryConfig
+from punt_observe.telemetry.otlp import exporters as otlp_exporters
 from punt_observe.telemetry.sqlite_exporter import (
     SQLiteMetricExporter,
     SQLiteSpanExporter,
     SQLiteStore,
 )
-
-type ExporterFactory = Callable[[str], tuple[SpanExporter, MetricExporter]]
 
 _PRUNE_INTERVAL_S = 3600.0
 
@@ -149,7 +147,7 @@ class Providers:
             if config.exporter == "otlp" and config.otlp_endpoint:
                 try:
                     selected = (
-                        exporter_factory or config.exporter_factory or otlp.exporters
+                        exporter_factory or config.exporter_factory or otlp_exporters
                     )(config.otlp_endpoint)
                 except ImportError:
                     warn("otlp_extra_missing")

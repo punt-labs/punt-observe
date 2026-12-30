@@ -1,4 +1,4 @@
-"""Expose failure-isolated instrumentation validated before private OTel calls."""
+"""Decide which signals reach private OTel calls, isolating every failure."""
 
 from __future__ import annotations
 
@@ -7,17 +7,13 @@ import threading
 import time
 from collections.abc import Generator, Mapping, Sequence
 from contextlib import contextmanager
-from contextvars import ContextVar
-from typing import Any, cast
+from contextvars import ContextVar, Token
+from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 from opentelemetry.context import Context
 from opentelemetry.trace import Span, Status, StatusCode, set_span_in_context
 
-from punt_observe.telemetry._diagnostics import warn
-from punt_observe.telemetry._fork import register, unregister
-from punt_observe.telemetry.config import TelemetryConfig, resolve
-from punt_observe.telemetry.providers import ExporterFactory, Providers
-from punt_observe.telemetry.salt import hash_identifier
+from punt_observe.telemetry.config import TelemetryConfig
 from punt_observe.telemetry.schema import (
     IdentifierHash,
     SchemaRegistry,
@@ -27,9 +23,15 @@ from punt_observe.telemetry.schema import (
 
 _DEFAULT_CONFIG = TelemetryConfig()
 
+if TYPE_CHECKING:
+    from punt_observe.telemetry._ports import Host, Pipeline
+    from punt_observe.telemetry.config import ExporterFactory
 
-class Telemetry:
+
+class Observer:
     """Observe closed-schema signals without changing the caller's result."""
+
+    _host: ClassVar[Host]  # bound by the subclass that knows the process
 
     def __init__(
         self,
@@ -39,7 +41,7 @@ class Telemetry:
         *,
         exporter_factory: ExporterFactory | None = None,
     ) -> None:
-        self._providers: Providers | None = None
+        self._providers: Pipeline | None = None
         self._registry = SchemaRegistry([])
         self._tool = tool
         self._current: ContextVar[Span | None] = ContextVar("punt_span", default=None)
@@ -48,12 +50,12 @@ class Telemetry:
         self._stopped = False
         try:
             self._registry = SchemaRegistry(list(schemas))
-            effective = resolve(tool, config)
+            effective = config.under(tool, self._host.environment())
             if effective.enabled:
-                self._providers = Providers(tool, effective, exporter_factory)
-                register(self)
+                self._providers = self._host.capture(tool, effective, exporter_factory)
+                self._host.register(self)
         except Exception:
-            warn("initialization_failed")
+            self._host.warn("initialization_failed")
 
     def reset_after_fork(self) -> None:
         """Replace the facade lock inherited from the parent process."""
@@ -71,17 +73,17 @@ class Telemetry:
                 or schema.kind != kind
                 or not name.startswith(self._tool + ".")
             ):
-                warn("unknown_schema_or_kind")
+                self._host.warn("unknown_schema_or_kind")
                 return None
             validated = self._registry.validate(name, version, attrs)
             if isinstance(validated, str):
-                warn(validated)
+                self._host.warn(validated)
                 return None
             validated["punt.schema_version"] = version
             self._providers.activate()
             return validated
         except Exception:
-            warn("validation_failed")
+            self._host.warn("validation_failed")
             return None
 
     @contextmanager
@@ -91,21 +93,7 @@ class Telemetry:
         Exceptions from the caller's context propagate unchanged; instrumentation
         failures never do. An optional declared outcome enum receives ok/error.
         """
-        active: Span | None = None
-        token = None
-        try:
-            validated = self._validate(name, version, attrs, "span")
-            if validated is not None and self._providers is not None:
-                parent = self._current.get()
-                context = (
-                    set_span_in_context(parent, Context()) if parent else Context()
-                )
-                active = self._providers.tracer.start_span(
-                    name, context=context, attributes=validated
-                )
-                token = self._current.set(active)
-        except Exception:
-            warn("span_start_failed")
+        started = self._start_span(name, version, attrs)
         failed = False
         try:
             yield
@@ -113,20 +101,37 @@ class Telemetry:
             failed = True
             raise
         finally:
-            if active is not None:
-                try:
-                    outcome = "error" if failed else "ok"
-                    check = self._registry.validate(name, version, {"outcome": outcome})
-                    if isinstance(check, dict):
-                        active.set_attribute("outcome", outcome)
-                    active.set_status(
-                        Status(StatusCode.ERROR if failed else StatusCode.OK)
-                    )
-                    active.end()
-                except Exception:
-                    warn("span_end_failed")
-            if token is not None:
-                self._current.reset(token)
+            if started is not None:
+                self._end_span(started[0], name, version, failed=failed)
+                self._current.reset(started[1])
+
+    def _start_span(
+        self, name: str, version: int, attrs: Mapping[str, object]
+    ) -> tuple[Span, Token[Span | None]] | None:
+        try:
+            validated = self._validate(name, version, attrs, "span")
+            if validated is None or self._providers is None:
+                return None
+            parent = self._current.get()
+            context = set_span_in_context(parent, Context()) if parent else Context()
+            active = self._providers.tracer.start_span(
+                name, context=context, attributes=validated
+            )
+            return active, self._current.set(active)
+        except Exception:
+            self._host.warn("span_start_failed")
+            return None
+
+    def _end_span(self, active: Span, name: str, version: int, *, failed: bool) -> None:
+        try:
+            outcome = "error" if failed else "ok"
+            check = self._registry.validate(name, version, {"outcome": outcome})
+            if isinstance(check, dict):
+                active.set_attribute("outcome", outcome)
+            active.set_status(Status(StatusCode.ERROR if failed else StatusCode.OK))
+            active.end()
+        except Exception:
+            self._host.warn("span_end_failed")
 
     def event(self, name: str, version: int, **attrs: object) -> None:
         """Observe a validated event on the private current span or its own span."""
@@ -145,7 +150,7 @@ class Telemetry:
                 )
                 span.end(end_time=now)
         except Exception:
-            warn("event_failed")
+            self._host.warn("event_failed")
 
     def _metric(
         self,
@@ -157,7 +162,7 @@ class Telemetry:
     ) -> None:
         try:
             if type(value) not in (int, float) or not math.isfinite(value) or value < 0:
-                warn("invalid_measurement")
+                self._host.warn("invalid_measurement")
                 return
             validated = self._validate(name, version, attrs, kind)
             if validated is None or self._providers is None:
@@ -165,28 +170,34 @@ class Telemetry:
             schema = self._registry.get(name, version)
             if schema is None:
                 return
-            key = (name, version)
-            with self._lock:
-                instrument = self._instruments.get(key)
-                if instrument is None:
-                    create = (
-                        self._providers.meter.create_counter
-                        if kind == "counter"
-                        else self._providers.meter.create_histogram
-                    )
-                    instrument = create(name, unit=schema.unit)
-                    self._instruments[key] = instrument
+            instrument = self._instrument(name, version, kind, schema.unit)
             if kind == "counter":
                 cast(Any, instrument).add(value, validated, context=Context())
             else:
                 cast(Any, instrument).record(value, validated, context=Context())
         except Exception:
-            warn("metric_failed")
+            self._host.warn("metric_failed")
+
+    def _instrument(self, name: str, version: int, kind: str, unit: str) -> object:
+        """Return the one instrument for a signal, creating it on first use."""
+        key = (name, version)
+        with self._lock:
+            instrument = self._instruments.get(key)
+            if instrument is None and self._providers is not None:
+                meter = self._providers.meter
+                create = (
+                    meter.create_counter
+                    if kind == "counter"
+                    else meter.create_histogram
+                )
+                instrument = create(name, unit=unit)
+                self._instruments[key] = instrument
+            return instrument
 
     def count(self, name: str, version: int, n: int = 1, **attrs: object) -> None:
         """Add a nonnegative count after validating its declared attributes."""
         if type(n) is not int:
-            warn("invalid_count")
+            self._host.warn("invalid_count")
             return
         self._metric(name, version, n, attrs, "counter")
 
@@ -199,9 +210,9 @@ class Telemetry:
         if self._providers is None or self._stopped:
             return IdentifierHash("")
         try:
-            return hash_identifier(value)
+            return self._host.hash_identifier(value)
         except Exception:
-            warn("identifier_failed")
+            self._host.warn("identifier_failed")
             return IdentifierHash("")
 
     @staticmethod
@@ -223,10 +234,10 @@ class Telemetry:
 
         def finish() -> None:
             try:
-                unregister(self)
+                self._host.unregister(self)
                 providers.shutdown(timeout_s=timeout_s)
             except Exception:
-                warn("shutdown_failed")
+                self._host.warn("shutdown_failed")
 
         try:
             worker = threading.Thread(
@@ -235,24 +246,4 @@ class Telemetry:
             worker.start()
             worker.join(timeout=max(0, min(timeout_s, 30)))
         except Exception:
-            warn("shutdown_failed")
-
-
-class NoopTelemetry(Telemetry):
-    """Provide the facade without creating stores, providers or workers."""
-
-
-def open_telemetry(
-    tool: str,
-    schemas: Sequence[SignalSchema] = (),
-    config: TelemetryConfig = _DEFAULT_CONFIG,
-    *,
-    exporter_factory: ExporterFactory | None = None,
-) -> Telemetry:
-    """Open failure-isolated capture, or a resource-free disabled facade."""
-    try:
-        effective = resolve(tool, config)
-    except Exception:
-        effective = TelemetryConfig(enabled=False)
-    cls = Telemetry if effective.enabled else NoopTelemetry
-    return cls(tool, schemas, effective, exporter_factory=exporter_factory)
+            self._host.warn("shutdown_failed")

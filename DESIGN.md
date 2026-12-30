@@ -83,3 +83,17 @@ layers baseline, which may only shrink.
 
 Rejected: assigning each module the ring its current imports allow. It reports no
 violations and freezes redaction and consent logic in adapters.
+
+## ADR-008: Instrumentation reaches the process through a Host interface
+
+**Status:** Accepted.
+
+`telemetry.api.Observer` decides what is captured and asks a `Host` for the
+environment, the private providers, fork registration, diagnostics and hashing.
+`telemetry.facade.Telemetry` binds the `Host` for this process and is the public
+class. The capture decisions therefore run in tests against a fake host, and no
+import crosses a layer ring.
+
+**Rejected:** treating `api` as an adapter, which hides the imports from the
+layers check and leaves the off switches testable only through the process
+environment.
