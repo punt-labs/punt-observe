@@ -6,6 +6,9 @@ from pathlib import Path
 WORKFLOWS_DIR = Path(__file__).resolve().parents[1] / ".github/workflows"
 PINNED_USES_RE = re.compile(r"uses:\s+[^@\s]+@[0-9a-f]{40}\b")
 ANY_USES_RE = re.compile(r"^\s*-?\s*uses:\s+\S+", re.MULTILINE)
+RUNS_TESTS_RE = re.compile(
+    r"\bmake\b.*\s(check|test|coverage|coverage-ci)(\s|$)|\bpytest\b"
+)
 
 
 def test_all_workflow_actions_are_pinned_to_full_commit_shas() -> None:
@@ -33,6 +36,23 @@ def test_project_commands_use_the_lockfile_and_build_no_third_party_source() -> 
         for command in commands:
             assert "--frozen" in command.split(), f"{name}: {command}"
             assert "--no-build" in command.split(), f"{name}: {command}"
+
+
+def test_every_job_that_runs_the_tests_installs_the_otlp_extra() -> None:
+    # Without the extra the collector tests skip, and the job still passes.
+    found: list[str] = []
+    for workflow in sorted(WORKFLOWS_DIR.glob("*.yml")):
+        jobs = workflow.read_text().split("\njobs:\n", 1)[1]
+        for job in re.split(r"(?m)^(?=  [\w-]+:$)", jobs):
+            lines = [line.strip() for line in job.splitlines()]
+            lines = [line for line in lines if not line.startswith("#")]
+            if any(RUNS_TESTS_RE.search(line) for line in lines):
+                syncs = [line for line in lines if "uv sync" in line]
+                assert syncs, workflow.name
+                for sync in syncs:
+                    assert "--extra otlp" in sync, f"{workflow.name}: {sync}"
+                found.append(workflow.name)
+    assert found == ["ci.yml", "nightly.yml"]
 
 
 def test_make_targets_inherit_the_lockfile_and_no_build_settings() -> None:
