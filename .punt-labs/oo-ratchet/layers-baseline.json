@@ -1,7 +1,4 @@
 {
-  "punt_observe.logging.redactor": [
-    "punt_observe.logging.home_paths"
-  ],
   "punt_observe.telemetry.api": [
     "punt_observe.telemetry._diagnostics",
     "punt_observe.telemetry._fork",

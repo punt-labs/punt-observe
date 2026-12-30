@@ -64,6 +64,7 @@ adapters = [
     "punt_observe.logging.formatter",
     "punt_observe.logging.handler",
     "punt_observe.logging.home_paths",
+    "punt_observe.logging.redactor",
     "punt_observe.telemetry._diagnostics",
     "punt_observe.telemetry._exit",
     "punt_observe.telemetry._fork",
@@ -80,7 +81,7 @@ application = [
 domain = [
     "punt_observe.logging.authority_mask",
     "punt_observe.logging.log_form",
-    "punt_observe.logging.redactor",
+    "punt_observe.logging.redaction",
     "punt_observe.logging.sanitize",
     "punt_observe.telemetry._hash_provenance",
     "punt_observe.telemetry.config",
@@ -89,15 +90,15 @@ domain = [
 
 [tool.oo-ratchet.goal.layers]
 mode = "advise"
-allow = 8
+allow = 7
 
 [tool.oo-ratchet.goal.design]
 mode = "advise"
-allow = 11
+allow = 10
 
 [tool.oo-ratchet.goal.oo]
 mode = "advise"
-allow = 28
+allow = 27
 
 [tool.oo-ratchet.goal.coupling]
 mode = "advise"

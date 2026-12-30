@@ -99,12 +99,22 @@
     "public_attr_violations": 0.0,
     "future_annotations": 1.0
   },
-  "src/punt_observe/logging/redactor.py": {
+  "src/punt_observe/logging/redaction.py": {
     "encapsulation_ratio": 1.0,
     "max_params": 2.0,
-    "max_complexity": 11.0,
-    "complexity_excess": 3.83,
-    "module_size": 183.0,
+    "max_complexity": 8.0,
+    "complexity_excess": 2.11,
+    "module_size": 190.0,
+    "init_violations": 0.0,
+    "public_attr_violations": 0.0,
+    "future_annotations": 1.0
+  },
+  "src/punt_observe/logging/redactor.py": {
+    "encapsulation_ratio": 1.0,
+    "max_params": 1.0,
+    "max_complexity": 1.0,
+    "complexity_excess": 0.0,
+    "module_size": 11.0,
     "init_violations": 0.0,
     "public_attr_violations": 0.0,
     "future_annotations": 1.0
