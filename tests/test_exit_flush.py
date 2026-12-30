@@ -26,12 +26,12 @@ from punt_observe.telemetry import (
 )
 from punt_observe.telemetry.providers import Providers
 
-exit_registry = cast(Any, _exit.registry)
+exit_registry = cast(Any, _exit)._registry
 
 
 @pytest.fixture(autouse=True)
 def isolate_exit_phase(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(_exit.registry, "_exiting", False, raising=False)
+    monkeypatch.setattr(exit_registry, "_exiting", False)
 
 
 def test_exit_waits_for_worker_registration(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -64,7 +64,7 @@ def test_exit_waits_for_worker_registration(monkeypatch: pytest.MonkeyPatch) -> 
             self.release()
 
     lock = ObservedLock()
-    monkeypatch.setattr(_exit.registry, "_lock", lock)
+    monkeypatch.setattr(exit_registry, "_lock", lock)
 
     def start(thread: threading.Thread) -> None:
         original_start(thread)
@@ -230,9 +230,9 @@ if mode == "activate":
     t.count("exit.cli.count", 1)
 else:
     t.count("exit.cli.count", 1)
-    lock = {"fork": _fork.registry._lock, "exit": _exit.registry._lock,
+    lock = {"fork": _fork._registry._lock, "exit": _exit._registry._lock,
             "store": bundle._store._lock,
-            "diagnostics": _diagnostics.limiter._lock}[mode]
+            "diagnostics": _diagnostics._limiter._lock}[mode]
     original = threading.Thread.start
     if mode == "diagnostics":
         def fail(self):

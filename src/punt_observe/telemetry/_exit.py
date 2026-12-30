@@ -27,7 +27,7 @@ class ExitFlush:
     def __new__(cls, shutdown: Callable[[float], None]) -> Self:
         self = super().__new__(cls)
         self._shutdown = shutdown
-        self._registry = registry
+        self._registry = _registry
         self._ready = threading.Event()
         self._done = threading.Event()
         self._cancelled = False
@@ -122,6 +122,6 @@ class _ExitRegistry:
             task.wait(deadline)
 
 
-registry = _ExitRegistry()
-reset_after_fork = registry.reset_after_fork
-atexit.register(registry.shutdown_at_exit)
+_registry = _ExitRegistry()
+reset_after_fork = _registry.reset_after_fork
+atexit.register(_registry.shutdown_at_exit)
