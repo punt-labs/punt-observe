@@ -132,6 +132,13 @@
     "max_lcom": 0.0,
     "avg_lcom": 0.0
   },
+  "src/punt_observe/telemetry/_int64.py": {
+    "efferent_coupling": 0.0,
+    "public_names": 0.0,
+    "circular_imports": 0.0,
+    "max_lcom": 0.0,
+    "avg_lcom": 0.0
+  },
   "src/punt_observe/telemetry/_local_host.py": {
     "efferent_coupling": 4.0,
     "public_names": 1.0,
@@ -154,8 +161,8 @@
     "avg_lcom": 0.333
   },
   "src/punt_observe/telemetry/_sdk.py": {
-    "efferent_coupling": 0.0,
-    "public_names": 1.0,
+    "efferent_coupling": 1.0,
+    "public_names": 2.0,
     "circular_imports": 0.0,
     "max_lcom": 0.0,
     "avg_lcom": 0.0
@@ -189,11 +196,11 @@
     "avg_lcom": 0.0
   },
   "src/punt_observe/telemetry/providers.py": {
-    "efferent_coupling": 9.0,
+    "efferent_coupling": 10.0,
     "public_names": 1.0,
     "circular_imports": 0.0,
-    "max_lcom": 0.0,
-    "avg_lcom": 0.0
+    "max_lcom": 0.255,
+    "avg_lcom": 0.152
   },
   "src/punt_observe/telemetry/salt.py": {
     "efferent_coupling": 3.0,
@@ -203,17 +210,17 @@
     "avg_lcom": 0.0
   },
   "src/punt_observe/telemetry/schema.py": {
-    "efferent_coupling": 1.0,
-    "public_names": 11.0,
+    "efferent_coupling": 2.0,
+    "public_names": 12.0,
     "circular_imports": 0.0,
-    "max_lcom": 0.0,
-    "avg_lcom": 0.0
+    "max_lcom": 0.667,
+    "avg_lcom": 0.222
   },
   "src/punt_observe/telemetry/sqlite_exporter.py": {
     "efferent_coupling": 2.0,
     "public_names": 3.0,
     "circular_imports": 0.0,
-    "max_lcom": 0.833,
-    "avg_lcom": 0.515
+    "max_lcom": 0.044,
+    "avg_lcom": 0.044
   }
 }

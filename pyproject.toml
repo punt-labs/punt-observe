@@ -88,6 +88,7 @@ domain = [
     "punt_observe.logging.redactor",
     "punt_observe.logging.sanitize",
     "punt_observe.telemetry._hash_provenance",
+    "punt_observe.telemetry._int64",
     "punt_observe.telemetry.config",
     "punt_observe.telemetry.schema",
 ]
@@ -98,15 +99,15 @@ allow = 0
 
 [tool.oo-ratchet.goal.design]
 mode = "advise"
-allow = 7
+allow = 3
 
 [tool.oo-ratchet.goal.oo]
 mode = "advise"
-allow = 22
+allow = 14
 
 [tool.oo-ratchet.goal.coupling]
 mode = "advise"
-allow = 2
+allow = 1
 
 [tool.oo-ratchet.goal.suppressions]
 mode = "advise"
@@ -114,6 +115,9 @@ allow = 1
 
 [tool.oo-ratchet.goal.design-advisory]
 allow = 4
+reviewed = [
+    { rule = "split-cohesion", path = "src/punt_observe/telemetry/providers.py", symbol = "Providers", reason = "Callers hold one Pipeline and use emitting and lifecycle together." },
+]
 
 [tool.coverage.run]
 source = ["punt_observe"]

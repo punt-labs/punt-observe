@@ -16,6 +16,14 @@ Versioned allowlists, closed enums, numeric ranges and typed derived hashes gate
 all calls before OTel. No free text, exception recording, status descriptions or
 unvalidated resource attributes. Span outcomes are schema-declared ok/error enums.
 Rejected events are dropped and reported with fixed, rate-limited reason codes.
+The set of attribute types is closed: SignalSchema accepts only the built-in
+classes, matched by exact type, and refuses subclasses at declaration. A
+caller-defined type could override validation and let free text reach OTel.
+SchemaRegistry likewise accepts only SignalSchema itself, because a subclass
+could skip the checks made at declaration.
+Integer attributes past signed 64 bits are refused, although SQLite could store
+them, because OTLP cannot carry them. Metric totals past that range export as
+floating point, so one large total does not lose its batch.
 
 ## ADR-003: Atomically link the install salt
 
@@ -41,7 +49,7 @@ Retain 90 days by default; supported range is 1–3650 days, never unlimited.
 ## ADR-005: POSIX-only append protocol
 
 Port vox's O_APPEND plus stable flock rotation lock and reopen every append.
-Windows is not supported: no unsafe lock-free fallback. Port quarry's AuthorityMask,
+Windows is not supported: no unsafe lock-free fallback. Port quarry's authority mask,
 LogForm and final-record redaction semantics, with a byte cap applied after escaping.
 The formatter indents traceback continuations; durable sink escapes those to one
 physical line. Creation uses 0600, directory 0700, O_NOFOLLOW and fd tightening.

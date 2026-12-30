@@ -162,6 +162,55 @@ def test_schema_rejection(name: str, version: int, attrs: dict[str, object]) -> 
     assert isinstance(registry.validate(name, version, attrs), str)
 
 
+@pytest.mark.parametrize("huge", [10**400, -(10**400)], ids=["above", "below"])
+@pytest.mark.parametrize(
+    "signal,reason",
+    [
+        ("span", "wrong_type_or_range"),
+        ("event", "wrong_type_or_range"),
+        ("counter", "wrong_type_or_range"),
+        ("record", "invalid_measurement"),
+        ("count", "invalid_measurement"),
+    ],
+)
+def test_huge_integer_is_rejected_with_its_own_reason(
+    signal: str,
+    reason: str,
+    huge: int,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(_diagnostics._limiter, "_last", float("-inf"))
+    caplog.set_level(logging.WARNING)
+    attrs: dict[str, DurationAttr] = {"took": DurationAttr()}
+    telemetry = open_telemetry(
+        "test",
+        [
+            SignalSchema("test.cli.run", 1, "span", attrs),
+            SignalSchema("test.cli.used", 1, "event", attrs),
+            SignalSchema("test.cli.calls", 1, "counter", attrs),
+            SignalSchema("test.cli.duration", 1, "histogram", {}, unit="ms"),
+        ],
+    )
+    try:
+        if signal == "span":
+            with telemetry.span("test.cli.run", 1, took=huge):
+                pass
+        elif signal == "event":
+            telemetry.event("test.cli.used", 1, took=huge)
+        elif signal == "counter":
+            telemetry.count("test.cli.calls", 1, took=huge)
+        elif signal == "record":
+            telemetry.record("test.cli.duration", 1, huge)
+        else:
+            telemetry.count("test.cli.calls", 1, n=huge)
+    finally:
+        telemetry.shutdown(5)
+    assert [record.getMessage() for record in caplog.records] == [
+        f"Telemetry dropped: {reason}"
+    ]
+
+
 @pytest.mark.parametrize("days", [0, -1, 3651, None, float("inf")])
 def test_retention_invalid(days: object) -> None:
     with pytest.raises(ValueError):
@@ -276,10 +325,10 @@ def test_failures_never_change_result(tmp_path: Path) -> None:
     telemetry = open_telemetry("test", SCHEMAS)
     assert isinstance(telemetry._providers, Providers)
     with patch.object(
-        telemetry._providers.processor.span_exporter, "export", side_effect=OSError
+        telemetry._providers._processor.span_exporter, "export", side_effect=OSError
     ):
         telemetry.event("test.cli.used", 1)
-        assert telemetry._providers.traces.force_flush(timeout_millis=2000)
+        assert telemetry._providers._traces.force_flush(timeout_millis=2000)
     telemetry.shutdown()
     store = SQLiteStore(tmp_path / "full.db", 90, {})
     assert not store.write("INSERT INTO missing VALUES (?)", [(1,)])
@@ -356,10 +405,10 @@ def test_exporter_failure_diagnostics_are_private_and_rate_limited(
             for _ in range(2):
                 if signal == "span":
                     telemetry.event("test.cli.used", 1)
-                    assert telemetry._providers.traces.force_flush()
+                    assert telemetry._providers._traces.force_flush()
                 else:
                     telemetry.count("test.cli.calls", 1)
-                    assert telemetry._providers.reader.force_flush()
+                    assert telemetry._providers._reader.force_flush()
             assert export.call_count == 2
         finally:
             telemetry.shutdown()
@@ -397,7 +446,7 @@ def test_metric_export_contains_only_facade_meter(
     )
     try:
         assert isinstance(telemetry._providers, Providers)
-        sdk = telemetry._providers.metrics.get_meter("opentelemetry-sdk")
+        sdk = telemetry._providers._metrics.get_meter("opentelemetry-sdk")
         sdk.create_counter("otel.test").add(1)
         telemetry.count("test.cli.calls", 1)
     finally:
@@ -416,7 +465,7 @@ def test_bounded_queue_drops_on_saturation() -> None:
     entered = threading.Event()
     telemetry = open_telemetry("test", SCHEMAS)
     assert isinstance(telemetry._providers, Providers)
-    exporter = telemetry._providers.processor.span_exporter
+    exporter = telemetry._providers._processor.span_exporter
     exported: list[int] = []
 
     def blocked(spans: Sequence[ReadableSpan]) -> None:

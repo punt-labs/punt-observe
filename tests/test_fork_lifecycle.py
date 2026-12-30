@@ -148,7 +148,7 @@ def two_callers():
     building, built = threading.Event(), []
     slow_build(building, built)
     workers = [
-        threading.Thread(target=lambda: telemetry._providers.meter) for _ in range(2)
+        threading.Thread(target=lambda: telemetry._providers._meter) for _ in range(2)
     ]
     for worker in workers:
         worker.start()
@@ -167,7 +167,7 @@ def generation(depth):
 
 
 def fork_during_shutdown():
-    reader = telemetry._providers.reader
+    reader = telemetry._providers._reader
     inside, release = threading.Event(), threading.Event()
     flush = reader.force_flush
 

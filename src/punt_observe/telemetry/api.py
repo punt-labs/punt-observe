@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import math
 import threading
 import time
 from collections.abc import Generator, Mapping, Sequence
@@ -20,6 +19,7 @@ from punt_observe.telemetry.schema import (
     SchemaRegistry,
     SignalSchema,
     Value,
+    usable_measurement,
 )
 
 _DEFAULT_CONFIG = TelemetryConfig()
@@ -115,9 +115,7 @@ class Observer:
                 return None
             parent = self._current.get()
             context = set_span_in_context(parent, Context()) if parent else Context()
-            active = self._providers.tracer.start_span(
-                name, context=context, attributes=validated
-            )
+            active = self._providers.start_span(name, context, validated)
             return active, self._current.set(active)
         except Exception:
             self._host.warn("span_start_failed")
@@ -146,9 +144,7 @@ class Observer:
             else:
                 validated["punt.signal"] = "event"
                 now = time.time_ns()
-                span = self._providers.tracer.start_span(
-                    name, context=Context(), attributes=validated, start_time=now
-                )
+                span = self._providers.start_span(name, Context(), validated, now)
                 span.end(end_time=now)
         except Exception:
             self._host.warn("event_failed")
@@ -162,7 +158,8 @@ class Observer:
         kind: str,
     ) -> None:
         try:
-            if type(value) not in (int, float) or not math.isfinite(value) or value < 0:
+            measured = usable_measurement(value)
+            if measured is None:
                 self._host.warn("invalid_measurement")
                 return
             validated = self._validate(name, version, attrs, kind)
@@ -173,9 +170,9 @@ class Observer:
                 return
             instrument = self._instrument(name, version, kind, schema.unit)
             if kind == "counter":
-                cast(Any, instrument).add(value, validated, context=Context())
+                cast(Any, instrument).add(measured, validated, context=Context())
             else:
-                cast(Any, instrument).record(value, validated, context=Context())
+                cast(Any, instrument).record(measured, validated, context=Context())
         except Exception:
             self._host.warn("metric_failed")
 
@@ -185,13 +182,7 @@ class Observer:
         with self._lock:
             instrument = self._instruments.get(key)
             if instrument is None and self._providers is not None:
-                meter = self._providers.meter
-                create = (
-                    meter.create_counter
-                    if kind == "counter"
-                    else meter.create_histogram
-                )
-                instrument = create(name, unit=unit)
+                instrument = self._providers.create_instrument(name, kind, unit)
                 self._instruments[key] = instrument
             return instrument
 

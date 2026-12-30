@@ -197,7 +197,7 @@ def test_span_and_events_rollback_together(tmp_path: Path) -> None:
         telemetry.event("test.cli.used", 1)
     telemetry.shutdown(5)
     store = SQLiteStore(tmp_path / "atomic.db", 90, {})
-    conn = sqlite3.connect(store.path)
+    conn = sqlite3.connect(cast(Any, store)._path)
     conn.execute(
         "CREATE TRIGGER reject_events BEFORE INSERT ON span_events "
         "BEGIN SELECT RAISE(ABORT, 'failure'); END"
@@ -258,14 +258,14 @@ def test_idle_metric_collections_write_no_rows(tmp_path: Path) -> None:
     try:
         telemetry.count("test.cli.calls", 1, n=2)
         telemetry.record("test.cli.duration", 1, 1.5)
-        telemetry._providers.reader.collect()
+        telemetry._providers._reader.collect()
         assert conn.execute("SELECT COUNT(*) FROM metric_points").fetchone()[0] == 2
-        telemetry._providers.reader.collect()
-        telemetry._providers.reader.collect()
+        telemetry._providers._reader.collect()
+        telemetry._providers._reader.collect()
         assert conn.execute("SELECT COUNT(*) FROM metric_points").fetchone()[0] == 2
         telemetry.count("test.cli.calls", 1, n=3)
         telemetry.record("test.cli.duration", 1, 2.5)
-        telemetry._providers.reader.collect()
+        telemetry._providers._reader.collect()
         assert conn.execute(
             "SELECT value FROM metric_points WHERE kind='counter' ORDER BY ts_ns"
         ).fetchall() == [(2.0,), (3.0,)]

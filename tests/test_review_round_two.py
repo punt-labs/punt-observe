@@ -194,7 +194,7 @@ def test_duration_milliseconds_accept_zero_and_fractional_values() -> None:
 
 def test_committed_writes_succeed_when_pruning_fails(tmp_path: Path) -> None:
     store = SQLiteStore(tmp_path / "store.db", 90, {})
-    conn = sqlite3.connect(store.path)
+    conn = sqlite3.connect(cast(Any, store)._path)
     try:
         with (
             patch.object(
@@ -224,7 +224,7 @@ def test_exporter_does_not_request_retry_after_commit_and_prune_failure(
     tmp_path: Path,
 ) -> None:
     store = SQLiteStore(tmp_path / "spans.db", 90, {})
-    conn = sqlite3.connect(store.path)
+    conn = sqlite3.connect(cast(Any, store)._path)
     span = ReadableSpan(
         name="test.cli.run",
         context=SpanContext(1, 2, False),

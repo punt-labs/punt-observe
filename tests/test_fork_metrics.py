@@ -75,7 +75,7 @@ def emit(value):
 
 
 emit(5.0)
-inherited_reader = telemetry._providers.reader
+inherited_reader = telemetry._providers._reader
 pid = os.fork()
 if pid == 0:
     if behaviour == "emits":

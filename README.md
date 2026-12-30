@@ -78,8 +78,9 @@ telemetry.shutdown(timeout_s=2)
 Use `event(name, version, **attrs)`, `count(name, version, n=1, **attrs)` or
 `record(name, version, value, **attrs)` with matching event/counter/histogram schemas.
 Attribute types: closed EnumAttr, BoolAttr, IntAttr, DurationAttr (ms), CountAttr,
-SizeAttr (By), LengthAttr and HashAttr. Unknown attributes/versions, wrong types,
-free text and arbitrary strings posing as hashes are dropped before OTel.
+SizeAttr (By), LengthAttr and HashAttr. The set is closed: a schema declaring any
+other type, subclasses included, raises ValueError. Unknown attributes/versions,
+wrong types, free text and arbitrary strings posing as hashes are dropped before OTel.
 Only explicit schema-derived lengths and salted hashes may derive from content.
 
 Local SQLite capture defaults on at `~/.punt-labs/my-tool/telemetry.db`, separate

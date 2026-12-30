@@ -27,7 +27,7 @@ def _check_child_resets(
     )
     reset = (
         cast(Any, live)._lock is not cast(Any, live)._expected_lock
-        and cast(Any, live)._providers.store._lock
+        and cast(Any, live)._providers._store._lock
         is not cast(Any, live)._expected_store_lock
     )
     live.shutdown()
@@ -76,7 +76,7 @@ def test_fork_hooks_are_constant_and_only_reset_live_instances(
     assert collected() is None
     live = open_telemetry("test", [])
     cast(Any, live)._expected_lock = cast(Any, live)._lock
-    cast(Any, live)._expected_store_lock = cast(Any, live)._providers.store._lock
+    cast(Any, live)._expected_store_lock = cast(Any, live)._providers._store._lock
     parent, child = multiprocessing.Pipe()
     process = multiprocessing.get_context("fork").Process(
         target=_check_child_resets, args=(closed, live, child)

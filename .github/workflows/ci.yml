@@ -36,7 +36,7 @@ jobs:
         with:
           python-version: "3.13"
           enable-cache: true
-      - run: uv sync --frozen --no-build
+      - run: uv sync --frozen --no-build --extra otlp
       - run: make check
       - name: Ratchets against the merge base
         if: github.event_name == 'pull_request'

@@ -2,6 +2,23 @@
 
 ## [Unreleased]
 
+- Keep a whole export batch when an integer passes signed 64 bits: metric totals
+  that wide are exported as floating point. Integer attributes, including integer
+  durations, and schema versions past the range are refused, so a refused
+  attribute value no longer reaches logs. Integer bounds that admit nothing in
+  the range are rejected when the schema is declared.
+- Report an integer too large for a float, given as a duration or a
+  measurement, as out of range instead of as an internal telemetry failure.
+- Refuse caller-defined attribute types: `SignalSchema` raises `ValueError` for
+  any attribute spec that is not exactly one of the built-in types, subclasses
+  included. The built-in classes are marked `@final`, except `IntAttr`, which
+  `CountAttr`, `SizeAttr` and `LengthAttr` extend.
+- Refuse subclasses of `SignalSchema`: `SchemaRegistry` raises `ValueError`, and
+  `open_telemetry` given one leaves telemetry off with an
+  `initialization_failed` warning.
+- Match exact types by identity: a class whose metaclass compares equal to
+  everything no longer passes as a built-in attribute type, enum container or
+  number.
 - Count each measurement once across `fork`: a child no longer exports the
   counter and histogram points its parent had not yet written.
 - Fix forked processes: a grandchild's `fork` no longer deadlocks, a failed

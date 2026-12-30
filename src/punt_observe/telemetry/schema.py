@@ -2,14 +2,22 @@
 
 from __future__ import annotations
 
-import math
 import re
+import sys
 from collections.abc import Mapping
 from dataclasses import InitVar, dataclass, field
 from types import MappingProxyType
-from typing import Literal, cast
+from typing import ClassVar, Literal, cast, final
 
 from punt_observe.telemetry._hash_provenance import HASH_TOKEN
+from punt_observe.telemetry._int64 import INT64
+
+_UNITS = ("1", "ms", "s", "By")
+
+
+def _is_exactly(value: object, *kinds: type) -> bool:
+    """Match the exact type by identity; `in` would consult a metaclass's __eq__."""
+    return any(type(value) is kind for kind in kinds)
 
 
 @dataclass(frozen=True, slots=True)
@@ -35,6 +43,7 @@ class IdentifierHash:
         )
 
 
+@final
 @dataclass(frozen=True, slots=True)
 class EnumAttr:
     """Allow only explicitly declared string constants."""
@@ -43,7 +52,7 @@ class EnumAttr:
 
     def __post_init__(self) -> None:
         if (
-            type(self.values) not in (tuple, frozenset)
+            not _is_exactly(self.values, tuple, frozenset)
             or not self.values
             or any(
                 type(value) is not str or not re.fullmatch(r"[a-z][a-z0-9_-]*", value)
@@ -52,24 +61,72 @@ class EnumAttr:
         ):
             raise ValueError("invalid closed enum")
 
+    def admit(self, value: object) -> Value | None:
+        """Return the value to export, or None to reject it."""
+        return value if type(value) is str and value in self.values else None
 
+
+@final
 @dataclass(frozen=True, slots=True)
 class BoolAttr:
     """Allow only a boolean value."""
 
+    def admit(self, value: object) -> Value | None:
+        """Return the value to export, or None to reject it."""
+        return value if type(value) is bool else None
+
 
 @dataclass(frozen=True, slots=True)
 class IntAttr:
-    """Allow an integer within inclusive bounds and declared units."""
+    """Allow a signed 64-bit integer within inclusive bounds and declared units.
+
+    Only CountAttr, SizeAttr and LengthAttr build on it. SignalSchema refuses any
+    other subclass.
+    """
 
     unit: str = "1"
     min: int | None = None
     max: int | None = None
+    _nonnegative: ClassVar[bool] = False
+
+    def require_valid(self) -> None:
+        """Refuse a definition whose unit or bounds are unusable.
+
+        Raises:
+            ValueError: The unit or the bounds are invalid.
+        """
+        if self.unit not in _UNITS or not self._has_usable_bounds():
+            raise ValueError("invalid integer specification")
+        if self._nonnegative and (type(self.min) is not int or self.min < 0):
+            raise ValueError("nonnegative attribute requires a nonnegative minimum")
+
+    def _has_usable_bounds(self) -> bool:
+        if self.min is not None and type(self.min) is not int:
+            return False
+        if self.max is not None and type(self.max) is not int:
+            return False
+        return bool(self._admissible())
+
+    def _admissible(self) -> range:
+        """Return the integers inside both the declared bounds and 64 bits."""
+        low = INT64[0] if self.min is None else max(self.min, INT64[0])
+        high = INT64[-1] if self.max is None else min(self.max, INT64[-1])
+        return range(low, high + 1)
+
+    def admit(self, value: object) -> Value | None:
+        """Return the value to export, or None to reject it."""
+        if type(value) is not int:
+            return None
+        return value if value in self._admissible() else None
 
 
+@final
 @dataclass(frozen=True, slots=True)
 class DurationAttr:
-    """Allow a finite nonnegative duration in milliseconds."""
+    """Allow a finite nonnegative duration in milliseconds.
+
+    Integer durations stop at signed 64 bits; float durations do not.
+    """
 
     unit: Literal["ms"] = "ms"
 
@@ -77,42 +134,93 @@ class DurationAttr:
         if self.unit not in ("ms",):
             raise ValueError("duration unit must be ms")
 
+    def admit(self, value: object) -> Value | None:
+        """Return the value to export, or None to reject it."""
+        if not _is_exactly(value, int, float) or not isinstance(value, int | float):
+            return None
+        high = INT64[-1] if type(value) is int else sys.float_info.max
+        return value if 0 <= value <= high else None
 
+
+@final
 @dataclass(frozen=True, slots=True)
 class CountAttr(IntAttr):
     """Allow a nonnegative integer count."""
 
     min: int = 0
+    _nonnegative: ClassVar[bool] = True
 
 
+@final
 @dataclass(frozen=True, slots=True)
 class SizeAttr(IntAttr):
     """Allow a nonnegative byte size."""
 
     unit: str = "By"
     min: int = 0
+    _nonnegative: ClassVar[bool] = True
 
 
+@final
 @dataclass(frozen=True, slots=True)
 class LengthAttr(IntAttr):
     """Allow a nonnegative derived content length."""
 
     min: int = 0
+    _nonnegative: ClassVar[bool] = True
 
 
+@final
 @dataclass(frozen=True, slots=True)
 class HashAttr:
     """Allow only an IdentifierHash, never an arbitrary string."""
+
+    def admit(self, value: object) -> Value | None:
+        """Return the digest to export, or None to reject the value."""
+        if type(value) is not IdentifierHash or not value.is_derived():
+            return None
+        return value.value if re.fullmatch(r"[0-9a-f]{32}", value.value) else None
+
+
+def usable_measurement(value: object) -> float | None:
+    """Return what a counter or histogram may be given, or None to reject it.
+
+    An integer past 64 bits is returned as a float, because the SDK's integer
+    sum of such values could not take a later float. Summing in floating point
+    can round away small later increments.
+    """
+    if not _is_exactly(value, int, float) or not isinstance(value, int | float):
+        return None
+    if not 0 <= value <= sys.float_info.max:
+        return None
+    return float(value) if type(value) is int and value not in INT64 else value
 
 
 type AttributeSpec = EnumAttr | BoolAttr | IntAttr | DurationAttr | HashAttr
 type Value = str | bool | int | float
 type Kind = Literal["span", "event", "counter", "histogram"]
 
+# The closed set, matched by exact type: a subclass could admit what OTel must not see.
+_ATTRIBUTE_TYPES = (
+    EnumAttr,
+    BoolAttr,
+    IntAttr,
+    CountAttr,
+    SizeAttr,
+    LengthAttr,
+    DurationAttr,
+    HashAttr,
+)
 
+
+@final
 @dataclass(frozen=True, slots=True)
 class SignalSchema:
     """Declare a versioned signal and its attribute allowlist.
+
+    Each attribute spec is an instance of EnumAttr, BoolAttr, IntAttr, CountAttr,
+    SizeAttr, LengthAttr, DurationAttr or HashAttr. Caller-defined attribute
+    types, subclasses of these included, are refused.
 
     Raises:
         ValueError: The name, version, kind or attribute definition is invalid.
@@ -127,45 +235,43 @@ class SignalSchema:
     unit: str = "1"
 
     def __post_init__(self) -> None:
+        self._require_identity()
+        attributes = dict(self.attributes)  # keep exactly what was validated
+        for key, spec in attributes.items():
+            self._require_attribute(key, spec)
+        object.__setattr__(self, "attributes", MappingProxyType(attributes))
+
+    def _require_identity(self) -> None:
         if (
             not re.fullmatch(r"[a-z][a-z0-9-]{0,63}\.[a-z_]+\.[a-z_]+", self.name)
             or type(self.version) is not int
-            or self.version < 1
+            or self.version not in range(1, INT64.stop)
             or self.kind not in ("span", "event", "counter", "histogram")
         ):
             raise ValueError("invalid signal schema")
-        if self.unit not in ("1", "ms", "s", "By"):
+        if self.unit not in _UNITS:
             raise ValueError("invalid unit")
-        for key, spec in self.attributes.items():
-            if not re.fullmatch(r"[a-z][a-z0-9_]*", key):
-                raise ValueError("invalid attribute name")
-            if isinstance(spec, IntAttr) and (
-                spec.unit not in ("1", "ms", "s", "By")
-                or (spec.min is not None and type(spec.min) is not int)
-                or (spec.max is not None and type(spec.max) is not int)
-                or (
-                    spec.min is not None
-                    and spec.max is not None
-                    and spec.min > spec.max
-                )
-            ):
-                raise ValueError("invalid integer specification")
-            if isinstance(spec, CountAttr | SizeAttr | LengthAttr) and (
-                type(spec.min) is not int or spec.min < 0
-            ):
-                raise ValueError("nonnegative attribute requires a nonnegative minimum")
-            if not isinstance(
-                cast(object, spec),
-                EnumAttr | BoolAttr | IntAttr | DurationAttr | HashAttr,
-            ):
-                raise ValueError("unknown attribute specification")
-        object.__setattr__(self, "attributes", MappingProxyType(dict(self.attributes)))
+
+    def _require_attribute(self, key: str, spec: AttributeSpec) -> None:
+        if not re.fullmatch(r"[a-z][a-z0-9_]*", key):
+            raise ValueError("invalid attribute name")
+        if not _is_exactly(spec, *_ATTRIBUTE_TYPES):
+            raise ValueError("unknown attribute specification")
+        if isinstance(spec, IntAttr):
+            spec.require_valid()
 
 
 class SchemaRegistry:
-    """Resolve registered versions and reject all undeclared attributes."""
+    """Resolve registered versions and reject all undeclared attributes.
+
+    Raises:
+        ValueError: A schema is not exactly a SignalSchema, or is declared twice.
+    """
 
     def __init__(self, schemas: tuple[SignalSchema, ...] | list[SignalSchema]) -> None:
+        schemas = tuple(schemas)  # keep exactly what was validated
+        if any(type(cast(object, s)) is not SignalSchema for s in schemas):
+            raise ValueError("unknown schema type")
         self._schemas = {(s.name, s.version): s for s in schemas}
         if len(self._schemas) != len(schemas):
             raise ValueError("duplicate schema")
@@ -188,34 +294,12 @@ class SchemaRegistry:
             spec = schema.attributes.get(key)
             if spec is None:
                 return "unknown_attribute"
-            if isinstance(spec, HashAttr):
-                if (
-                    type(value) is not IdentifierHash
-                    or not value.is_derived()
-                    or not re.fullmatch(r"[0-9a-f]{32}", value.value)
-                ):
-                    return "wrong_hash"
-                result[key] = value.value
-                continue
-            valid = False
-            if isinstance(spec, EnumAttr):
-                valid = type(value) is str and value in spec.values
-            elif isinstance(spec, BoolAttr):
-                valid = type(value) is bool
-            elif isinstance(spec, IntAttr):
-                valid = (
-                    type(value) is int
-                    and (spec.min is None or value >= spec.min)
-                    and (spec.max is None or value <= spec.max)
+            admitted = spec.admit(value)
+            if admitted is None:
+                return (
+                    "wrong_hash"
+                    if isinstance(spec, HashAttr)
+                    else "wrong_type_or_range"
                 )
-            else:
-                valid = (
-                    type(value) in (int, float)
-                    and isinstance(value, int | float)
-                    and math.isfinite(value)
-                    and value >= 0
-                )
-            if not valid or not isinstance(value, str | bool | int | float):
-                return "wrong_type_or_range"
-            result[key] = value
+            result[key] = admitted
         return result

@@ -128,7 +128,7 @@ def _use_forked_store(
 ) -> None:
     clock[0] += 2 * 86_400 * 1_000_000_000
     deadline = time.monotonic() + 2
-    with sqlite3.connect(store.path) as connection:
+    with sqlite3.connect(cast(Any, store)._path) as connection:
         rows = 1
         while rows and time.monotonic() < deadline:
             rows = connection.execute("SELECT count(*) FROM spans").fetchone()[0]
@@ -161,7 +161,7 @@ def test_fork_while_pruner_holds_store_lock_uses_fresh_child_state(
         ],
         TelemetryConfig(retention_days=1),
     )
-    store = cast(SQLiteStore, cast(Any, telemetry)._providers.store)
+    store = cast(SQLiteStore, cast(Any, telemetry)._providers._store)
     assert store.write("INSERT INTO spans (end_ns) VALUES (?)", [(clock[0],)])
     entered, release = threading.Event(), threading.Event()
     original = SQLiteStore.prune
@@ -209,7 +209,7 @@ def test_fork_while_pruner_holds_store_lock_uses_fresh_child_state(
         assert process.exitcode == 0
         assert parent.poll(1)
         assert parent.recv() == (0, True, True)
-        with sqlite3.connect(store.path) as connection:
+        with sqlite3.connect(cast(Any, store)._path) as connection:
             assert (
                 connection.execute(
                     "SELECT count(*) FROM spans WHERE name = 'test.fork.event'"
