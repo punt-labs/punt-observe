@@ -6,13 +6,16 @@ import os
 import stat
 import tempfile
 from pathlib import Path
-from typing import Self
+from typing import ClassVar, Self
 
 from punt_observe._tool_name import require_tool_name
 
 
 class PrivatePaths:
-    """Prepare private directories and files, refusing symlink leaves."""
+    """Prepare private directories and files, refusing symlinks a user could make."""
+
+    # Who owns the symlinks an operating system ships, such as macOS's /tmp.
+    _SYSTEM_UID: ClassVar[int] = 0
 
     _path: Path
 
@@ -51,12 +54,7 @@ class PrivatePaths:
     @staticmethod
     def _anchor(path: Path) -> Path:
         """Return the deepest trusted directory above the path."""
-        anchors = (
-            Path.home(),
-            Path(tempfile.gettempdir()),
-            Path("/tmp"),
-            Path("/var/tmp"),
-        )
+        anchors = (Path.home(), Path(tempfile.gettempdir()))
         return max(
             (
                 p.absolute()
@@ -67,9 +65,18 @@ class PrivatePaths:
             default=Path("/"),
         )
 
-    @staticmethod
-    def _enter(parent: int, part: str, *, create: bool) -> tuple[int, bool]:
-        """Open one child without following links; report whether it was made."""
+    @classmethod
+    def _is_system_link(cls, parent: int, part: str) -> bool:
+        """Return whether *part* is a symlink that no ordinary user could replace."""
+        holder = os.fstat(parent)
+        if holder.st_uid != cls._SYSTEM_UID or holder.st_mode & 0o022:
+            return False
+        info = os.stat(part, dir_fd=parent, follow_symlinks=False)
+        return stat.S_ISLNK(info.st_mode) and info.st_uid == cls._SYSTEM_UID
+
+    @classmethod
+    def _enter(cls, parent: int, part: str, *, create: bool) -> tuple[int, bool]:
+        """Open one child, following only a system link; report if it was made."""
         created = False
         if create:
             try:
@@ -77,7 +84,9 @@ class PrivatePaths:
                 created = True
             except FileExistsError:
                 pass
-        flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+        flags = os.O_RDONLY | os.O_DIRECTORY
+        if not cls._is_system_link(parent, part):
+            flags |= os.O_NOFOLLOW
         return os.open(part, flags, dir_fd=parent), created
 
     @staticmethod

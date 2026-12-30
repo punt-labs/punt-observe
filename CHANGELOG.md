@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Follow a symlink on the way to a private file only when `root` owns both it
+  and a directory others cannot write. This replaces the built-in `/tmp` and
+  `/var/tmp` exceptions.
 - Breaking for subclasses only: `LogRedactor` is now an object, not a class, so
   it can no longer be subclassed or used as a type. Calls such as
   `LogRedactor.settle(text)` are unchanged. `Telemetry` takes its arguments in
