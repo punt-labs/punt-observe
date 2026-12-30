@@ -6,7 +6,7 @@ import copy
 import logging
 import re
 
-from punt_observe.logging.redactor import LogRedactor
+from punt_observe.logging.home_redactor import LogRedactor
 
 
 def bounded(text: str, limit: int = 65_535) -> str:

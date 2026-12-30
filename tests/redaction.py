@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from punt_observe.logging.redactor import LogRedactor
+from punt_observe.logging.home_redactor import LogRedactor
 
 
 def redacted(text: str) -> str:

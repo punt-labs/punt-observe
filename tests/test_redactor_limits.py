@@ -7,7 +7,7 @@ import time
 
 import pytest
 
-from punt_observe.logging.redactor import LogRedactor
+from punt_observe.logging.home_redactor import LogRedactor
 from tests.redaction import redacted
 
 

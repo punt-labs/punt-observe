@@ -10,7 +10,7 @@ from typing import TextIO
 
 from punt_observe.logging.append_log import AtomicAppendLog
 from punt_observe.logging.formatter import RedactingFormatter, bounded, withheld
-from punt_observe.logging.redactor import LogRedactor
+from punt_observe.logging.home_redactor import LogRedactor
 
 
 def _report_failure() -> None:

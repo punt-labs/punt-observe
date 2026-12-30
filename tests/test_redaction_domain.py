@@ -6,7 +6,7 @@ from typing import override
 
 import pytest
 
-from punt_observe.logging.redaction import Redaction
+from punt_observe.logging.redactor import Redaction
 
 
 class _FixedHome(Redaction):

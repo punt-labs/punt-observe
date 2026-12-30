@@ -18,7 +18,7 @@ from opentelemetry.trace import SpanContext
 
 from punt_observe.logging import AtomicAppendLog
 from punt_observe.logging.handler import PrivateFileHandler, RedactingStreamHandler
-from punt_observe.logging.redactor import LogRedactor
+from punt_observe.logging.home_redactor import LogRedactor
 from punt_observe.telemetry import DurationAttr, EnumAttr, SchemaRegistry, SignalSchema
 from punt_observe.telemetry.sqlite_exporter import SQLiteSpanExporter, SQLiteStore
 
