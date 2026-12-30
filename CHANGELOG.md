@@ -6,7 +6,8 @@
   counter and histogram points its parent had not yet written.
 - Fix forked processes: a grandchild's `fork` no longer deadlocks, a failed
   metric setup no longer shuts the exporter down, reader threads no longer pile up
-  across nested forks, and a child that records nothing still shuts its metric
+  across nested forks, an SDK lock held at `fork` no longer blocks the child,
+  and a child that records nothing still shuts its metric
   exporter down.
 - Move internal telemetry names: the public classes and `open_telemetry` are
   imported from `punt_observe.telemetry` (implemented in `telemetry.facade`),

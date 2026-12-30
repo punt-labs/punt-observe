@@ -114,10 +114,15 @@ their metric provider has shut down.
 Import `concurrent.futures.thread` with the providers: the SDK otherwise imports
 it inside a fork hook, and a grandchild deadlocks in `os.fork`.
 
+Every `MeterProvider` shares one class lock, which a fork can copy while another
+thread holds it. The fork hook replaces it in the child. SDK 1.39 never does, and
+newer SDKs do only from the hook of a provider still alive. A test fails if the
+SDK renames `_all_metric_readers_lock`.
+
 The timer override relies on the SDK's private `_ticker`; the nested-fork test
 fails if the SDK renames it.
 
 **Rejected:** flushing before fork, which does store or network IO inside every
 fork. Draining the inherited provider in the child, which takes SDK locks that
 another parent thread may have held at the fork. Building the new provider in
-the fork hook, which takes an SDK class lock before the SDK has replaced it.
+the fork hook, which starts a thread and SDK objects in every fork.

@@ -10,7 +10,7 @@ from collections.abc import Callable, Sequence
 from contextlib import ExitStack
 from dataclasses import dataclass
 from functools import partial
-from typing import Any, cast, override
+from typing import Any, cast, final, override
 
 from opentelemetry.metrics import Meter
 from opentelemetry.sdk.metrics import (
@@ -54,6 +54,7 @@ from punt_observe.telemetry.sqlite_exporter import (
 importlib.import_module("concurrent.futures.thread")
 
 _PRUNE_INTERVAL_S = 3600.0
+_SDK_LOCK_NAME = "_all_metric_readers_lock"
 
 
 def _cleanup_failed_setup(shutdown: Callable[[], None]) -> None:
@@ -61,6 +62,25 @@ def _cleanup_failed_setup(shutdown: Callable[[], None]) -> None:
         shutdown()
     except BaseException:
         warn("setup_cleanup_failed")
+
+
+@final
+class _SdkClassLock:
+    """Free the lock every MeterProvider shares, which a fork may copy held.
+
+    Newer SDKs replace it from a provider's own fork hook, which needs a live
+    provider; 1.39 never does. The name is private to the SDK.
+    """
+
+    def reset_after_fork(self) -> None:
+        """Give the child a lock no parent thread can be holding."""
+        setattr(MeterProvider, _SDK_LOCK_NAME, threading.Lock())
+
+
+# Registered for the life of the process: a child needs the lock even when no
+# telemetry was open at the fork.
+_sdk_class_lock = _SdkClassLock()
+register(_sdk_class_lock)
 
 
 class _PrivateResource(Resource):

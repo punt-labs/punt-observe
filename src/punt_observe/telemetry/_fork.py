@@ -34,7 +34,7 @@ class _ForkRegistry:
             self._instances.add(instance)
 
     def unregister(self, instance: ForkAware) -> None:
-        """Stop resetting an instance as soon as shutdown begins."""
+        """Stop resetting an instance that no longer needs it after a fork."""
         with self._lock:
             self._instances.discard(instance)
 

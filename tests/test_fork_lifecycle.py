@@ -8,14 +8,18 @@ import subprocess
 import sys
 from pathlib import Path
 from typing import Any
+from unittest.mock import MagicMock
 
 import pytest
+from opentelemetry.sdk.metrics import MeterProvider
+from opentelemetry.sdk.metrics.export import InMemoryMetricReader
 
 # Runs in its own interpreter with an injected OTLP exporter. argv: scenario.
 _SCRIPT = """
 import json, os, signal, sys, threading, time
 from pathlib import Path
 
+from opentelemetry.sdk.metrics import MeterProvider
 from opentelemetry.sdk.metrics.export import MetricExporter, MetricExportResult
 from opentelemetry.sdk.trace.export import SpanExporter, SpanExportResult
 
@@ -58,14 +62,18 @@ class Spans(SpanExporter):
         return SpanExportResult.SUCCESS
 
 
-telemetry = open_telemetry(
-    "test",
-    [SignalSchema("test.tool.calls", 1, "counter", {})],
-    TelemetryConfig(
-        exporter="otlp", otlp_endpoint="http://127.0.0.1:1", otlp_consent=True
-    ),
-    exporter_factory=lambda _: (Spans(), Metrics()),
-)
+def capture():
+    return open_telemetry(
+        "test",
+        [SignalSchema("test.tool.calls", 1, "counter", {})],
+        TelemetryConfig(
+            exporter="otlp", otlp_endpoint="http://127.0.0.1:1", otlp_consent=True
+        ),
+        exporter_factory=lambda _: (Spans(), Metrics()),
+    )
+
+
+telemetry = capture()
 
 
 def count(value):
@@ -174,12 +182,48 @@ def fork_during_shutdown():
     worker.join()
 
 
+def fork_with_class_lock_held(body):
+    # What another thread constructing a MeterProvider holds at the fork.
+    held, release = threading.Event(), threading.Event()
+
+    def hold():
+        with MeterProvider._all_metric_readers_lock:
+            held.set()
+            release.wait()
+
+    holder = threading.Thread(target=hold)
+    holder.start()
+    held.wait()
+    fork(body, 4)
+    release.set()
+    holder.join()
+
+
+def count_and_shut_down():
+    count(10)
+    telemetry.shutdown()
+
+
+def open_and_count():
+    opened = capture()
+    opened.count("test.tool.calls", 1, 100)
+    opened.shutdown()
+
+
 scenario = sys.argv[1]
 if scenario == "grandchild":
     fork(lambda: fork(lambda: None, 4))
     telemetry.shutdown()
     sys.exit(0)
 count(1)
+if scenario == "class-lock-held":
+    fork_with_class_lock_held(count_and_shut_down)
+    telemetry.shutdown()
+    sys.exit(0)
+if scenario == "class-lock-held-nothing-open":
+    telemetry.shutdown()
+    fork_with_class_lock_held(open_and_count)
+    sys.exit(0)
 if scenario == "fork-during-shutdown":
     fork_during_shutdown()
     sys.exit(0)
@@ -244,6 +288,28 @@ def test_nested_forks_keep_one_reader_thread_per_process(tmp_path: Path) -> None
 @pytest.mark.parametrize("attempt", range(3))
 def test_grandchild_fork_returns(tmp_path: Path, attempt: int) -> None:
     _run(tmp_path, "grandchild")
+
+
+@pytest.mark.parametrize(
+    ("scenario", "value"),
+    [("class-lock-held", 10), ("class-lock-held-nothing-open", 100)],
+)
+def test_child_builds_metrics_when_the_sdk_class_lock_was_held_at_fork(
+    tmp_path: Path, scenario: str, value: int
+) -> None:
+    rows = _run(tmp_path, scenario)
+    assert _values(rows, "child", "point") == [value]
+
+
+def test_sdk_still_guards_reader_registration_with_the_lock_reset_at_fork(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Fail if the SDK renames the class lock that a forked child replaces."""
+    lock = MagicMock()
+    assert hasattr(MeterProvider, "_all_metric_readers_lock")
+    monkeypatch.setattr(MeterProvider, "_all_metric_readers_lock", lock)
+    MeterProvider(metric_readers=[InMemoryMetricReader()]).shutdown()
+    lock.__enter__.assert_called()
 
 
 def test_child_that_records_nothing_still_shuts_its_exporter_down(
