@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Report an integer too large for a float, given as a duration or a
+  measurement, as out of range instead of as an internal telemetry failure.
 - Move internal telemetry names: the public classes and `open_telemetry` are
   imported from `punt_observe.telemetry` (implemented in `telemetry.facade`),
   and `telemetry.config.resolve` is now `TelemetryConfig.under`.

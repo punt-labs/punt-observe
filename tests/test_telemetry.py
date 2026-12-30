@@ -162,6 +162,55 @@ def test_schema_rejection(name: str, version: int, attrs: dict[str, object]) -> 
     assert isinstance(registry.validate(name, version, attrs), str)
 
 
+@pytest.mark.parametrize("huge", [10**400, -(10**400)], ids=["above", "below"])
+@pytest.mark.parametrize(
+    "signal,reason",
+    [
+        ("span", "wrong_type_or_range"),
+        ("event", "wrong_type_or_range"),
+        ("counter", "wrong_type_or_range"),
+        ("record", "invalid_measurement"),
+        ("count", "invalid_measurement"),
+    ],
+)
+def test_huge_integer_is_rejected_with_its_own_reason(
+    signal: str,
+    reason: str,
+    huge: int,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(_diagnostics._limiter, "_last", float("-inf"))
+    caplog.set_level(logging.WARNING)
+    attrs: dict[str, DurationAttr] = {"took": DurationAttr()}
+    telemetry = open_telemetry(
+        "test",
+        [
+            SignalSchema("test.cli.run", 1, "span", attrs),
+            SignalSchema("test.cli.used", 1, "event", attrs),
+            SignalSchema("test.cli.calls", 1, "counter", attrs),
+            SignalSchema("test.cli.duration", 1, "histogram", {}, unit="ms"),
+        ],
+    )
+    try:
+        if signal == "span":
+            with telemetry.span("test.cli.run", 1, took=huge):
+                pass
+        elif signal == "event":
+            telemetry.event("test.cli.used", 1, took=huge)
+        elif signal == "counter":
+            telemetry.count("test.cli.calls", 1, took=huge)
+        elif signal == "record":
+            telemetry.record("test.cli.duration", 1, huge)
+        else:
+            telemetry.count("test.cli.calls", 1, n=huge)
+    finally:
+        telemetry.shutdown(5)
+    assert [record.getMessage() for record in caplog.records] == [
+        f"Telemetry dropped: {reason}"
+    ]
+
+
 @pytest.mark.parametrize("days", [0, -1, 3651, None, float("inf")])
 def test_retention_invalid(days: object) -> None:
     with pytest.raises(ValueError):

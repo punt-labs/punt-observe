@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-import math
 import re
+import sys
 from collections.abc import Mapping
 from dataclasses import InitVar, dataclass, field
 from types import MappingProxyType
-from typing import ClassVar, Literal, cast
+from typing import ClassVar, Literal, cast, final
 
 from punt_observe.telemetry._hash_provenance import HASH_TOKEN
 
@@ -37,6 +37,7 @@ class IdentifierHash:
         )
 
 
+@final
 @dataclass(frozen=True, slots=True)
 class EnumAttr:
     """Allow only explicitly declared string constants."""
@@ -59,6 +60,7 @@ class EnumAttr:
         return value if type(value) is str and value in self.values else None
 
 
+@final
 @dataclass(frozen=True, slots=True)
 class BoolAttr:
     """Allow only a boolean value."""
@@ -104,6 +106,7 @@ class IntAttr:
         return None if self.max is not None and value > self.max else value
 
 
+@final
 @dataclass(frozen=True, slots=True)
 class DurationAttr:
     """Allow a finite nonnegative duration in milliseconds."""
@@ -118,9 +121,10 @@ class DurationAttr:
         """Return the value to export, or None to reject it."""
         if type(value) not in (int, float) or not isinstance(value, int | float):
             return None
-        return value if math.isfinite(value) and value >= 0 else None
+        return value if 0 <= value <= sys.float_info.max else None
 
 
+@final
 @dataclass(frozen=True, slots=True)
 class CountAttr(IntAttr):
     """Allow a nonnegative integer count."""
@@ -129,6 +133,7 @@ class CountAttr(IntAttr):
     _nonnegative: ClassVar[bool] = True
 
 
+@final
 @dataclass(frozen=True, slots=True)
 class SizeAttr(IntAttr):
     """Allow a nonnegative byte size."""
@@ -138,6 +143,7 @@ class SizeAttr(IntAttr):
     _nonnegative: ClassVar[bool] = True
 
 
+@final
 @dataclass(frozen=True, slots=True)
 class LengthAttr(IntAttr):
     """Allow a nonnegative derived content length."""
@@ -146,6 +152,7 @@ class LengthAttr(IntAttr):
     _nonnegative: ClassVar[bool] = True
 
 
+@final
 @dataclass(frozen=True, slots=True)
 class HashAttr:
     """Allow only an IdentifierHash, never an arbitrary string."""

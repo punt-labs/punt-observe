@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import math
+import sys
 import threading
 import time
 from collections.abc import Generator, Mapping, Sequence
@@ -157,7 +157,7 @@ class Observer:
         kind: str,
     ) -> None:
         try:
-            if type(value) not in (int, float) or not math.isfinite(value) or value < 0:
+            if type(value) not in (int, float) or not 0 <= value <= sys.float_info.max:
                 self._host.warn("invalid_measurement")
                 return
             validated = self._validate(name, version, attrs, kind)
