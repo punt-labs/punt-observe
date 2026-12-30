@@ -756,6 +756,43 @@ def test_installer_refuses_an_environment_uv_could_read_as_an_option(
     assert not commands.exists()
 
 
+@pytest.mark.parametrize("venv", ["venv;id", "venv\nnext", "$(id)", "venv|cat"])
+def test_installer_refuses_unexpected_characters_in_the_environment(
+    tmp_path: Path, venv: str
+) -> None:
+    (tmp_path / "artifact.whl").touch()
+    commands = recording_uv(tmp_path)
+    result = run_installer(tmp_path, venv, "artifact.whl")
+    assert result.returncode != 0
+    assert "install: expected a virtual environment path" in result.stderr
+    assert not commands.exists()
+
+
+@pytest.mark.parametrize(
+    "name", ["Tom's R&D #2 (old) 100%", "Projects [old] {2}", "Cafe\u0301"]
+)
+def test_installer_accepts_ordinary_punctuation_in_folder_names(
+    tmp_path: Path, name: str
+) -> None:
+    folder = tmp_path / name
+    folder.mkdir()
+    (folder / "artifact.whl").touch()
+    commands = recording_uv(tmp_path)
+    result = run_installer(tmp_path, str(folder / "venv"), str(folder / "artifact.whl"))
+    assert result.returncode == 0, result.stderr
+    assert commands.exists()
+
+
+def test_installer_names_the_wheel_path_it_refuses(tmp_path: Path) -> None:
+    (tmp_path / "bad;name.whl").touch()
+    commands = recording_uv(tmp_path)
+    result = run_installer(tmp_path, "isolated-venv", "bad;name.whl")
+    assert result.returncode != 0
+    assert "install: unexpected character in wheel path" in result.stderr
+    assert "bad;name.whl" in result.stderr
+    assert not commands.exists()
+
+
 def test_provenance_creates_fresh_parent(tmp_path: Path) -> None:
     path = tmp_path / "fresh/tool-results/provenance.json"
     save(path, {"tool": "pin"})

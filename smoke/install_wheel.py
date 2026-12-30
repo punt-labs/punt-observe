@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+import re
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
 from gates import built_wheel, require
+
+# A path uv cannot read as an option: no leading dash, only ordinary characters.
+SAFE_PATH = r"(?!-)[\w\u0300-\u036f./ +=:~@!,()\[\]{}'&#%-]+"
 
 
 def install(venv: str, wheel: Path | None = None) -> None:
@@ -17,8 +21,13 @@ def install(venv: str, wheel: Path | None = None) -> None:
             "install: expected an existing wheel file",
         )
         require(
-            bool(venv) and not venv.startswith("-"),
-            "install: expected a virtual environment path",
+            re.fullmatch(SAFE_PATH, venv),
+            f"install: expected a virtual environment path, got {venv!r}",
+        )
+        source = str(wheel.absolute())
+        require(
+            re.fullmatch(SAFE_PATH, source),
+            f"install: unexpected character in wheel path {source!r}",
         )
         subprocess.run(
             [
@@ -29,7 +38,7 @@ def install(venv: str, wheel: Path | None = None) -> None:
                 "--reinstall",
                 "--python",
                 venv,
-                str(wheel.absolute()),
+                source,
             ],
             check=True,
         )
