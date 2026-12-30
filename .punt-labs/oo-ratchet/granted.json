@@ -1,0 +1,16 @@
+{
+  "allow": [
+    "Bash(oo-ratchet:*)",
+    "Skill(oo-ratchet:*)"
+  ],
+  "ask": [
+    "Bash(oo-ratchet disable:*)",
+    "Bash(oo-ratchet enable:*)",
+    "Bash(oo-ratchet install:*)",
+    "Bash(oo-ratchet uninstall:*)",
+    "Skill(oo-ratchet:disable)",
+    "Skill(oo-ratchet:enable)",
+    "Skill(oo-ratchet:setup)"
+  ],
+  "created": []
+}

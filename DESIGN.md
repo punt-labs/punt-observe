@@ -72,3 +72,14 @@ by the bounded facade's shutdown worker before closing the shared store; a stuck
 maintenance pass may finish later on its daemon, without extending caller waits.
 OTLP is lazily imported and requires config consent; missing extra falls back local.
 Exporter injection is an optional config factory for deterministic no-network tests.
+
+## ADR-007: Layer rings follow intent, with a large domain
+
+Each module's ring in `[tool.oo-ratchet.layers]` states what the module is meant
+to be, not what it imports today. Domain holds decisions that need no IO,
+including the redaction rules and the telemetry off-switch and consent rules.
+`telemetry.api` is application. Imports that break a ring are recorded in the
+layers baseline, which may only shrink.
+
+Rejected: assigning each module the ring its current imports allow. It reports no
+violations and freezes redaction and consent logic in adapters.
