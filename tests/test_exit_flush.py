@@ -463,7 +463,7 @@ def test_shutdown_flushes_both_providers_before_closing_store(
     assert bundle._store is not None
     order: list[str] = []
     budgets: list[float] = []
-    metric_flush = cast(Callable[..., bool], bundle._reader.force_flush)
+    metric_flush = cast(Callable[..., bool], bundle._own_metrics().reader.force_flush)
     span_flush = cast(Callable[..., bool], bundle._traces.force_flush)
     close = bundle._store.close
 
@@ -484,7 +484,7 @@ def test_shutdown_flushes_both_providers_before_closing_store(
         close()
 
     _diagnostics.reset_after_fork()
-    monkeypatch.setattr(bundle._reader, "force_flush", flush_metrics)
+    monkeypatch.setattr(bundle._own_metrics().reader, "force_flush", flush_metrics)
     monkeypatch.setattr(bundle._traces, "force_flush", flush_spans)
     monkeypatch.setattr(bundle._store, "close", close_store)
     telemetry.shutdown(timeout_s=0.5)
