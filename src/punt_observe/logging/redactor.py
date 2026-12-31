@@ -214,7 +214,8 @@ class Redaction:
     @staticmethod
     def url_form(url: SplitResult) -> str:
         """Return ``scheme://host[:port]/…(segments=N)``, the log form of a URL."""
-        return _shortened(url.scheme, url.netloc, url.path)
+        host = url.netloc.rpartition("@")[2]
+        return _shortened(url.scheme, host, url.path)
 
     @classmethod
     def one_line(cls, message: str) -> str:
