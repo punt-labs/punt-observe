@@ -18,16 +18,17 @@ def _linked(tmp_path: Path) -> Path:
     return tmp_path / "link" / "logs"
 
 
-def _trust_me(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Stand the current user in for root, which a test cannot be."""
+def _trust_me(monkeypatch: pytest.MonkeyPatch, top: Path) -> None:
+    """Stand this user in for root, and *top* for ``/``; a test cannot be either."""
     monkeypatch.setattr(PrivatePaths, "_SYSTEM_UID", os.getuid(), raising=False)
+    monkeypatch.setattr(PrivatePaths, "_SYSTEM_ROOT", top, raising=False)
 
 
 def test_a_system_symlink_is_followed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     tmp_path.chmod(0o700)
-    _trust_me(monkeypatch)
+    _trust_me(monkeypatch, tmp_path)
 
     PrivatePaths.ensure_directory(_linked(tmp_path))
 
@@ -46,7 +47,7 @@ def test_a_link_others_could_swap_is_refused(
 ) -> None:
     path = _linked(tmp_path)
     tmp_path.chmod(0o777)
-    _trust_me(monkeypatch)
+    _trust_me(monkeypatch, tmp_path)
 
     with pytest.raises(OSError):
         PrivatePaths.ensure_directory(path)
@@ -58,9 +59,64 @@ def test_a_link_others_could_swap_is_refused(
 def test_a_real_root_symlink_is_followed() -> None:
     root = os.open("/", os.O_RDONLY | os.O_DIRECTORY)
     try:
-        child, created = PrivatePaths._enter(root, "bin", create=False)
+        child, created, linked = PrivatePaths._enter(root, "bin", create=False)
     finally:
         os.close(root)
     os.close(child)
 
-    assert not created
+    assert linked and not created
+
+
+def test_a_shared_directory_is_never_tightened(tmp_path: Path) -> None:
+    shared = tmp_path / "shared"
+    shared.mkdir()
+    shared.chmod(0o1777)
+
+    PrivatePaths.ensure_directory(shared)
+
+    assert shared.stat().st_mode & 0o7777 == 0o1777
+
+
+def test_the_target_of_a_system_symlink_is_never_tightened(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tmp_path.chmod(0o700)
+    link = _linked(tmp_path).parent
+    (tmp_path / "real").chmod(0o755)
+    _trust_me(monkeypatch, tmp_path)
+
+    PrivatePaths.ensure_directory(link)
+
+    assert (tmp_path / "real").stat().st_mode & 0o7777 == 0o755
+
+
+def test_a_root_symlink_below_the_top_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    deeper = tmp_path / "home"
+    deeper.mkdir(mode=0o700)
+    path = _linked(deeper)
+    _trust_me(monkeypatch, tmp_path)
+
+    with pytest.raises(OSError):
+        PrivatePaths.ensure_directory(path)
+
+    assert not (deeper / "real" / "logs").exists()
+
+
+def test_a_system_symlink_leading_through_a_users_link_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tmp_path.chmod(0o700)
+    (tmp_path / "real").mkdir(mode=0o700)
+    open_to_all = tmp_path / "open"
+    open_to_all.mkdir()
+    open_to_all.chmod(0o1777)
+    (open_to_all / "second").symlink_to(tmp_path / "real")
+    (tmp_path / "link").symlink_to(open_to_all / "second")
+    _trust_me(monkeypatch, tmp_path)
+
+    with pytest.raises(OSError):
+        PrivatePaths.ensure_directory(tmp_path / "link" / "logs")
+
+    assert not (tmp_path / "real" / "logs").exists()

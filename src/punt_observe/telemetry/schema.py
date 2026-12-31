@@ -270,6 +270,10 @@ class SchemaRegistry:
 
     _schemas: dict[tuple[str, int], SignalSchema]
 
+    def __getnewargs__(self) -> tuple[tuple[SignalSchema, ...]]:
+        """Let ``copy`` and ``pickle`` rebuild through ``__new__``."""
+        return (tuple(self._schemas.values()),)
+
     def __new__(cls, schemas: tuple[SignalSchema, ...] | list[SignalSchema]) -> Self:
         """Index the schemas by name and version."""
         self = super().__new__(cls)

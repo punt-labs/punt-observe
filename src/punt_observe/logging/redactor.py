@@ -137,6 +137,10 @@ class Redaction:
         self._mask_home = mask_home
         return self
 
+    def __getnewargs__(self) -> tuple[Callable[[str], str]]:
+        """Let ``copy`` and ``pickle`` rebuild through ``__new__``."""
+        return (self._mask_home,)
+
     def settle(self, text: str) -> str | None:
         """Return *text* with secrets masked, or ``None`` on failure.
 

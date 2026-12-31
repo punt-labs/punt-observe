@@ -14,8 +14,10 @@ from punt_observe._tool_name import require_tool_name
 class PrivatePaths:
     """Prepare private directories and files, refusing symlinks a user could make."""
 
-    # Who owns the symlinks an operating system ships, such as macOS's /tmp.
+    # Who owns the symlinks an operating system ships, such as macOS's /tmp,
+    # and where it ships them.
     _SYSTEM_UID: ClassVar[int] = 0
+    _SYSTEM_ROOT: ClassVar[Path] = Path("/")
 
     _path: Path
 
@@ -43,7 +45,7 @@ class PrivatePaths:
 
     @staticmethod
     def ensure_directory(path: Path) -> None:
-        """Create and tighten private directories without following symlink ancestors.
+        """Create and tighten private directories, following only system symlinks.
 
         Raises:
             OSError: The directory cannot be secured.
@@ -68,15 +70,29 @@ class PrivatePaths:
     @classmethod
     def _is_system_link(cls, parent: int, part: str) -> bool:
         """Return whether *part* is a symlink that no ordinary user could replace."""
-        holder = os.fstat(parent)
-        if holder.st_uid != cls._SYSTEM_UID or holder.st_mode & 0o022:
+        top = cls._SYSTEM_ROOT
+        if not os.path.samestat(os.fstat(parent), os.stat(top)):
             return False
-        info = os.stat(part, dir_fd=parent, follow_symlinks=False)
-        return stat.S_ISLNK(info.st_mode) and info.st_uid == cls._SYSTEM_UID
+        link = top / part
+        if not link.is_symlink() or link.lstat().st_uid != cls._SYSTEM_UID:
+            return False
+        target = top / link.readlink()
+        return target.is_relative_to(top) and cls._is_system_path(target)
 
     @classmethod
-    def _enter(cls, parent: int, part: str, *, create: bool) -> tuple[int, bool]:
-        """Open one child, following only a system link; report if it was made."""
+    def _is_system_path(cls, target: Path) -> bool:
+        """Return whether only the system could change where *target* leads."""
+        top = cls._SYSTEM_ROOT
+        parts = target.relative_to(top).parts
+        held = [top.joinpath(*parts[:n]).lstat() for n in range(len(parts) + 1)]
+        kinds = {(info.st_uid, stat.S_IFMT(info.st_mode)) for info in held}
+        locked = not any(info.st_mode & 0o022 for info in held[:-1])
+        system = kinds == {(cls._SYSTEM_UID, stat.S_IFDIR)}
+        return system and locked and ".." not in parts
+
+    @classmethod
+    def _enter(cls, parent: int, part: str, *, create: bool) -> tuple[int, bool, bool]:
+        """Open one child; report if it was made and if a system link led to it."""
         created = False
         if create:
             try:
@@ -85,14 +101,23 @@ class PrivatePaths:
             except FileExistsError:
                 pass
         flags = os.O_RDONLY | os.O_DIRECTORY
-        if not cls._is_system_link(parent, part):
+        linked = cls._is_system_link(parent, part)
+        if not linked:
             flags |= os.O_NOFOLLOW
-        return os.open(part, flags, dir_fd=parent), created
+        return os.open(part, flags, dir_fd=parent), created, linked
 
     @staticmethod
     def _claim_directory(fd: int) -> None:
-        """Require ownership and tighten the mode of an open directory."""
+        """Require ownership and tighten the mode of an open directory.
+
+        A shared directory such as ``/tmp`` (sticky and writable by all) is left
+        alone: it is nobody's private directory, and tightening it would lock out
+        the rest of the machine.
+        """
         info = os.fstat(fd)
+        shared = stat.S_ISVTX | stat.S_IWOTH
+        if info.st_mode & shared == shared:
+            return
         if info.st_uid != os.getuid():
             raise PermissionError("directory is not owned by the current user")
         if stat.S_IMODE(info.st_mode) != 0o700:
@@ -111,10 +136,11 @@ class PrivatePaths:
         try:
             for part in path.relative_to(anchor).parts:
                 current /= part
-                child, created = cls._enter(fd, part, create=create)
+                child, created, linked = cls._enter(fd, part, create=create)
                 os.close(fd)
                 fd = child
-                if created or current in (path, root) or root in current.parents:
+                private = {path, root} & {current, *current.parents}
+                if created or (private and not linked):
                     cls._claim_directory(fd)
             return fd
         except BaseException:
