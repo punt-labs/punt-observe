@@ -86,7 +86,9 @@ class PrivatePaths:
         parts = target.relative_to(top).parts
         held = [top.joinpath(*parts[:n]).lstat() for n in range(len(parts) + 1)]
         kinds = {(info.st_uid, stat.S_IFMT(info.st_mode)) for info in held}
-        locked = not any(info.st_mode & 0o022 for info in held[:-1])
+        # The last directory may be shared, if it is sticky, as /private/tmp is.
+        guarded = held[: len(held) - bool(held[-1].st_mode & stat.S_ISVTX)]
+        locked = not any(info.st_mode & 0o022 for info in guarded)
         system = kinds == {(cls._SYSTEM_UID, stat.S_IFDIR)}
         return system and locked and ".." not in parts
 
@@ -106,17 +108,18 @@ class PrivatePaths:
             flags |= os.O_NOFOLLOW
         return os.open(part, flags, dir_fd=parent), created, linked
 
-    @staticmethod
-    def _claim_directory(fd: int) -> None:
+    @classmethod
+    def _claim_directory(cls, fd: int, *, ours: bool) -> None:
         """Require ownership and tighten the mode of an open directory.
 
-        A shared directory such as ``/tmp`` (sticky and writable by all) is left
-        alone: it is nobody's private directory, and tightening it would lock out
-        the rest of the machine.
+        The system's shared directory, such as ``/tmp`` (sticky and writable by
+        all), is left alone unless it is part of *ours*, the ``~/.punt-labs``
+        namespace: tightening it would lock out the rest of the machine.
         """
         info = os.fstat(fd)
         shared = stat.S_ISVTX | stat.S_IWOTH
-        if info.st_mode & shared == shared:
+        found = (info.st_uid, info.st_mode & shared, ours)
+        if found == (cls._SYSTEM_UID, shared, False):
             return
         if info.st_uid != os.getuid():
             raise PermissionError("directory is not owned by the current user")
@@ -141,7 +144,8 @@ class PrivatePaths:
                 fd = child
                 private = {path, root} & {current, *current.parents}
                 if created or (private and not linked):
-                    cls._claim_directory(fd)
+                    ours = root in {current, *current.parents}
+                    cls._claim_directory(fd, ours=ours)
             return fd
         except BaseException:
             os.close(fd)

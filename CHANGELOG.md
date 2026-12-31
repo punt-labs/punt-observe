@@ -4,8 +4,8 @@
 
 - Follow a symlink on the way to a private file only when `root` owns both it
   and it sits directly in `/`, and leads only through `root`'s directories. This replaces the built-in `/tmp` and `/var/tmp`
-  exceptions. A shared directory, sticky and writable by all, is never
-  tightened.
+  exceptions. A shared directory owned by `root`, sticky and writable by all,
+  is never tightened outside `~/.punt-labs`.
 - Breaking for subclasses only: `LogRedactor` is now an object, not a class, so
   it can no longer be subclassed or used as a type. Calls such as
   `LogRedactor.settle(text)` are unchanged. `Telemetry` takes its arguments in

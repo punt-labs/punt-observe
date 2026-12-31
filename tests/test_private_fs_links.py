@@ -13,7 +13,7 @@ from punt_observe._private_fs import PrivatePaths
 
 
 def _linked(tmp_path: Path) -> Path:
-    (tmp_path / "real").mkdir()
+    (tmp_path / "real").mkdir(mode=0o755)
     (tmp_path / "link").symlink_to(tmp_path / "real")
     return tmp_path / "link" / "logs"
 
@@ -67,10 +67,13 @@ def test_a_real_root_symlink_is_followed() -> None:
     assert linked and not created
 
 
-def test_a_shared_directory_is_never_tightened(tmp_path: Path) -> None:
+def test_a_shared_directory_is_never_tightened(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     shared = tmp_path / "shared"
     shared.mkdir()
     shared.chmod(0o1777)
+    _trust_me(monkeypatch, tmp_path)
 
     PrivatePaths.ensure_directory(shared)
 
@@ -118,5 +121,43 @@ def test_a_system_symlink_leading_through_a_users_link_is_refused(
 
     with pytest.raises(OSError):
         PrivatePaths.ensure_directory(tmp_path / "link" / "logs")
+
+    assert not (tmp_path / "real" / "logs").exists()
+
+
+def test_a_users_own_shared_directory_is_tightened(tmp_path: Path) -> None:
+    mine = tmp_path / "mine"
+    mine.mkdir()
+    mine.chmod(0o1777)
+
+    PrivatePaths.ensure_directory(mine)
+
+    assert mine.stat().st_mode & 0o7777 == 0o700
+
+
+def test_the_namespace_is_secured_even_when_it_looks_shared(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    namespace = PrivatePaths.root("tool")
+    namespace.mkdir(parents=True)
+    namespace.chmod(0o1777)
+    _trust_me(monkeypatch, tmp_path)
+
+    PrivatePaths.ensure_directory(namespace)
+
+    assert namespace.stat().st_mode & 0o7777 == 0o700
+
+
+def test_a_system_symlink_to_a_group_writable_directory_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tmp_path.chmod(0o700)
+    path = _linked(tmp_path)
+    (tmp_path / "real").chmod(0o775)
+    _trust_me(monkeypatch, tmp_path)
+
+    with pytest.raises(OSError):
+        PrivatePaths.ensure_directory(path)
 
     assert not (tmp_path / "real" / "logs").exists()
