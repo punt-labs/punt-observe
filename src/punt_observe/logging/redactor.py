@@ -11,6 +11,7 @@ import unicodedata
 from collections import Counter
 from collections.abc import Callable
 from typing import ClassVar, Self
+from urllib.parse import SplitResult
 
 import punt_observe.logging.authority_mask as authority_mask
 
@@ -209,6 +210,11 @@ class Redaction:
         if not parts:
             return text
         return cls._BEARER_QUERY.sub("?[query]", "".join((*parts, text[end:])))
+
+    @staticmethod
+    def url_form(url: SplitResult) -> str:
+        """Return ``scheme://host[:port]/…(segments=N)``, the log form of a URL."""
+        return _shortened(url.scheme, url.netloc, url.path)
 
     @classmethod
     def one_line(cls, message: str) -> str:

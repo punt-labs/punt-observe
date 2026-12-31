@@ -6,18 +6,13 @@ import os
 import stat
 import tempfile
 from pathlib import Path
-from typing import ClassVar, Self
+from typing import Self
 
 from punt_observe._tool_name import require_tool_name
 
 
 class PrivatePaths:
-    """Prepare private directories and files, refusing symlinks a user could make."""
-
-    # Who owns the symlinks an operating system ships, such as macOS's /tmp,
-    # and where it ships them.
-    _SYSTEM_UID: ClassVar[int] = 0
-    _SYSTEM_ROOT: ClassVar[Path] = Path("/")
+    """Prepare private directories and files, refusing symlink leaves."""
 
     _path: Path
 
@@ -45,7 +40,7 @@ class PrivatePaths:
 
     @staticmethod
     def ensure_directory(path: Path) -> None:
-        """Create and tighten private directories, following only system symlinks.
+        """Create and tighten private directories without following symlink ancestors.
 
         Raises:
             OSError: The directory cannot be secured.
@@ -67,34 +62,9 @@ class PrivatePaths:
             default=Path("/"),
         )
 
-    @classmethod
-    def _is_system_link(cls, parent: int, part: str) -> bool:
-        """Return whether *part* is a symlink that no ordinary user could replace."""
-        top = cls._SYSTEM_ROOT
-        if not os.path.samestat(os.fstat(parent), os.stat(top)):
-            return False
-        link = top / part
-        if not link.is_symlink() or link.lstat().st_uid != cls._SYSTEM_UID:
-            return False
-        target = top / link.readlink()
-        return target.is_relative_to(top) and cls._is_system_path(target)
-
-    @classmethod
-    def _is_system_path(cls, target: Path) -> bool:
-        """Return whether only the system could change where *target* leads."""
-        top = cls._SYSTEM_ROOT
-        parts = target.relative_to(top).parts
-        held = [top.joinpath(*parts[:n]).lstat() for n in range(len(parts) + 1)]
-        kinds = {(info.st_uid, stat.S_IFMT(info.st_mode)) for info in held}
-        # The last directory may be shared, if it is sticky, as /private/tmp is.
-        guarded = held[: len(held) - bool(held[-1].st_mode & stat.S_ISVTX)]
-        locked = not any(info.st_mode & 0o022 for info in guarded)
-        system = kinds == {(cls._SYSTEM_UID, stat.S_IFDIR)}
-        return system and locked and ".." not in parts
-
-    @classmethod
-    def _enter(cls, parent: int, part: str, *, create: bool) -> tuple[int, bool, bool]:
-        """Open one child; report if it was made and if a system link led to it."""
+    @staticmethod
+    def _enter(parent: int, part: str, *, create: bool) -> tuple[int, bool]:
+        """Open one child without following links; report whether it was made."""
         created = False
         if create:
             try:
@@ -102,25 +72,21 @@ class PrivatePaths:
                 created = True
             except FileExistsError:
                 pass
-        flags = os.O_RDONLY | os.O_DIRECTORY
-        linked = cls._is_system_link(parent, part)
-        if not linked:
-            flags |= os.O_NOFOLLOW
-        return os.open(part, flags, dir_fd=parent), created, linked
+        flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+        return os.open(part, flags, dir_fd=parent), created
 
-    @classmethod
-    def _claim_directory(cls, fd: int, *, ours: bool) -> None:
+    @staticmethod
+    def _claim_directory(fd: int, *, ours: bool) -> None:
         """Require ownership and tighten the mode of an open directory.
 
-        The system's shared directory, such as ``/tmp`` (sticky and writable by
-        all), is left alone unless it is part of *ours*, the ``~/.punt-labs``
-        namespace: tightening it would lock out the rest of the machine.
+        A shared directory such as ``/tmp`` (sticky and writable by all) is
+        refused unless it is part of *ours*, the ``~/.punt-labs`` namespace:
+        tightening it would lock out the rest of the machine.
         """
         info = os.fstat(fd)
         shared = stat.S_ISVTX | stat.S_IWOTH
-        found = (info.st_uid, info.st_mode & shared, ours)
-        if found == (cls._SYSTEM_UID, shared, False):
-            return
+        if info.st_mode & shared == shared and not ours:
+            raise PermissionError("directory is shared with other users")
         if info.st_uid != os.getuid():
             raise PermissionError("directory is not owned by the current user")
         if stat.S_IMODE(info.st_mode) != 0o700:
@@ -139,13 +105,12 @@ class PrivatePaths:
         try:
             for part in path.relative_to(anchor).parts:
                 current /= part
-                child, created, linked = cls._enter(fd, part, create=create)
+                child, created = cls._enter(fd, part, create=create)
                 os.close(fd)
                 fd = child
                 private = {path, root} & {current, *current.parents}
-                if created or (private and not linked):
-                    ours = root in {current, *current.parents}
-                    cls._claim_directory(fd, ours=ours)
+                if created or private:
+                    cls._claim_directory(fd, ours=root in {current, *current.parents})
             return fd
         except BaseException:
             os.close(fd)

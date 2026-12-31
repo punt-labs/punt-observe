@@ -2,14 +2,17 @@
 
 ## [Unreleased]
 
-- Follow a symlink on the way to a private file only when `root` owns both it
-  and it sits directly in `/`, and leads only through `root`'s directories. This replaces the built-in `/tmp` and `/var/tmp`
-  exceptions. A shared directory owned by `root`, sticky and writable by all,
-  is never tightened outside `~/.punt-labs`.
+- **Breaking:** a private file can no longer be reached through a symlink,
+  including `/tmp` and `/var/tmp` where the system makes them symlinks, or sit
+  directly in a shared directory. A shared directory is never tightened.
 - Breaking for subclasses only: `LogRedactor` is now an object, not a class, so
   it can no longer be subclassed or used as a type. Calls such as
   `LogRedactor.settle(text)` are unchanged. `Telemetry` takes its arguments in
   `__new__`, so a subclass that passes them to `super().__init__` now fails.
+- **Breaking:** the `punt_observe.logging.log_form` module is gone. Call
+  `LogRedactor.url_form(urlsplit(url))` for `LogForm.of(...)`.
+- **Breaking:** `PrivateFileHandler` takes an `AtomicAppendLog`, not a path, and
+  has no public `sink` attribute.
 - Keep a whole export batch when an integer passes signed 64 bits: metric totals
   that wide are exported as floating point. Integer attributes, including integer
   durations, and schema versions past the range are refused, so a refused
