@@ -2,9 +2,10 @@
 
 ## [Unreleased]
 
-- **Breaking:** a private file can no longer be reached through a symlink,
-  including `/tmp` and `/var/tmp` where the system makes them symlinks, or sit
-  directly in a shared directory. A shared directory is never tightened.
+- **Breaking:** a private file can no longer be reached through a symlink below
+  your home or temporary directory (or `/`, for paths outside both), and `/tmp`
+  and `/var/tmp` are no longer exceptions. Outside `~/.punt-labs`, a directory
+  that other users can write to is refused instead of tightened.
 - Breaking for subclasses only: `LogRedactor` is now an object, not a class, so
   it can no longer be subclassed or used as a type. Calls such as
   `LogRedactor.settle(text)` are unchanged. `Telemetry` takes its arguments in
