@@ -167,7 +167,7 @@ def generation(depth):
 
 
 def fork_during_shutdown():
-    reader = telemetry._providers._reader
+    reader = telemetry._providers._own_metrics().reader
     inside, release = threading.Event(), threading.Event()
     flush = reader.force_flush
 

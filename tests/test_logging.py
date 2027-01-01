@@ -46,7 +46,7 @@ def _writer(home: str, identity: int) -> None:
     configure_logging("test", "worker")
     for handler in logging.getLogger().handlers:
         if isinstance(handler, PrivateFileHandler):
-            handler.sink._max_bytes = 4096
+            handler._sink._max_bytes = 4096
     for i in range(25):
         logging.getLogger("test.writer").info(
             "writer=%d line=%d %s", identity, i, "x" * 48
@@ -398,7 +398,7 @@ def test_direct_append_includes_newline_in_record_cap(tmp_path: Path) -> None:
 
 def test_final_redaction_and_cap(tmp_path: Path) -> None:
     path = tmp_path / "test.log"
-    handler = PrivateFileHandler(path)
+    handler = PrivateFileHandler(AtomicAppendLog(path))
     handler.setFormatter(RedactingFormatter())
     record = logging.LogRecord(
         "test", logging.ERROR, __file__, 1, "%s", ("é " * 70000,), None

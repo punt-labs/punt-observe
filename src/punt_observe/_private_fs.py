@@ -51,12 +51,7 @@ class PrivatePaths:
     @staticmethod
     def _anchor(path: Path) -> Path:
         """Return the deepest trusted directory above the path."""
-        anchors = (
-            Path.home(),
-            Path(tempfile.gettempdir()),
-            Path("/tmp"),
-            Path("/var/tmp"),
-        )
+        anchors = (Path.home(), Path(tempfile.gettempdir()))
         return max(
             (
                 p.absolute()
@@ -81,8 +76,21 @@ class PrivatePaths:
         return os.open(part, flags, dir_fd=parent), created
 
     @staticmethod
-    def _claim_directory(fd: int) -> None:
-        """Require ownership and tighten the mode of an open directory."""
+    def _refuse_writable(fd: int) -> None:
+        """Reject a directory that users other than its owner can write to."""
+        if os.fstat(fd).st_mode & 0o022:
+            raise PermissionError("directory is writable by other users")
+
+    @classmethod
+    def _claim_directory(cls, fd: int, *, ours: bool) -> None:
+        """Require ownership and tighten the mode of an open directory.
+
+        Outside *ours*, the ``~/.punt-labs`` namespace, a directory others can
+        write to is refused and left as it is: it may be shared on purpose, and
+        tightening it would lock its other users out.
+        """
+        if not ours:
+            cls._refuse_writable(fd)
         info = os.fstat(fd)
         if info.st_uid != os.getuid():
             raise PermissionError("directory is not owned by the current user")
@@ -105,8 +113,13 @@ class PrivatePaths:
                 child, created = cls._enter(fd, part, create=create)
                 os.close(fd)
                 fd = child
-                if created or current in (path, root) or root in current.parents:
-                    cls._claim_directory(fd)
+                private = {path, root} & {current, *current.parents}
+                if created or private:
+                    cls._claim_directory(fd, ours=root in {current, *current.parents})
+            # A trusted starting directory is never changed, but a file may not
+            # sit in one that other users can write to.
+            if path == anchor:
+                cls._refuse_writable(fd)
             return fd
         except BaseException:
             os.close(fd)

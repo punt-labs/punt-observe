@@ -408,7 +408,7 @@ def test_exporter_failure_diagnostics_are_private_and_rate_limited(
                     assert telemetry._providers._traces.force_flush()
                 else:
                     telemetry.count("test.cli.calls", 1)
-                    assert telemetry._providers._reader.force_flush()
+                    assert telemetry._providers._own_metrics().reader.force_flush()
             assert export.call_count == 2
         finally:
             telemetry.shutdown()
@@ -446,7 +446,9 @@ def test_metric_export_contains_only_facade_meter(
     )
     try:
         assert isinstance(telemetry._providers, Providers)
-        sdk = telemetry._providers._metrics.get_meter("opentelemetry-sdk")
+        sdk = telemetry._providers._own_metrics().provider.get_meter(
+            "opentelemetry-sdk"
+        )
         sdk.create_counter("otel.test").add(1)
         telemetry.count("test.cli.calls", 1)
     finally:

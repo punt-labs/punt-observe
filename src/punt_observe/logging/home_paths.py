@@ -7,7 +7,6 @@ import pwd
 import re
 from functools import lru_cache
 from pathlib import Path
-from typing import final
 
 
 @lru_cache(maxsize=16)
@@ -49,25 +48,23 @@ def _pattern(candidates: tuple[str, ...]) -> re.Pattern[str]:
     )
 
 
-@final
-class HomePaths:
-    """Replace current environment and account home prefixes with a tilde."""
+def mask_home_paths(text: str) -> str:
+    """Replace current environment and account home prefixes with a tilde.
 
-    @staticmethod
-    def mask(text: str) -> str:
-        """Read HOME dynamically, reusing cached alias resolution and patterns."""
-        candidates = tuple(
-            sorted(
-                {
-                    alias
-                    for value in (os.environ.get("HOME", ""), _passwd_home(os.getuid()))
-                    for alias in _aliases(value)
-                },
-                key=lambda candidate: (-len(candidate), candidate),
-            )
+    HOME is read on every call; alias resolution and patterns are cached.
+    """
+    candidates = tuple(
+        sorted(
+            {
+                alias
+                for value in (os.environ.get("HOME", ""), _passwd_home(os.getuid()))
+                for alias in _aliases(value)
+            },
+            key=lambda candidate: (-len(candidate), candidate),
         )
-        return (
-            _pattern(candidates).sub(lambda match: match["prefix"] + "~", text)
-            if candidates
-            else text
-        )
+    )
+    return (
+        _pattern(candidates).sub(lambda match: match["prefix"] + "~", text)
+        if candidates
+        else text
+    )

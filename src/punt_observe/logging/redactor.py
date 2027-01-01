@@ -7,11 +7,42 @@ These are the rules alone: they read nothing from the process or the machine.
 from __future__ import annotations
 
 import re
+import unicodedata
 from collections import Counter
-from typing import ClassVar
+from collections.abc import Callable
+from typing import ClassVar, Self
+from urllib.parse import SplitResult
 
 import punt_observe.logging.authority_mask as authority_mask
-from punt_observe.logging.log_form import LogForm
+
+_UNSAFE = frozenset({"Cc", "Cf", "Zl", "Zp"})
+
+
+def _shortened(scheme: str, netloc: str, path: str) -> str:
+    """Return the log form ``scheme://host[:port]/…(segments=N)`` of a URL.
+
+    A secret can live in any path segment and no heuristic recognizes every token
+    (a JWT, padded base64, a short code), so a log shows how many segments a path
+    had and nothing of what they said.
+    """
+    count = len([part for part in path.split("/") if part])
+    return f"{_safe(scheme)}://{_safe(netloc)}/…(segments={count})"
+
+
+def _safe(text: str) -> str:
+    """Escape the control, format and separator characters in *text*.
+
+    ``UrlSyntax`` refuses them, so only the tolerant reading of a refused URL
+    can carry one here; they must not reorder or forge a log line.
+    """
+    return "".join(_escaped(ch) for ch in text)
+
+
+def _escaped(ch: str) -> str:
+    r"""Return *ch*, or its ``\xNN`` / ``\uNNNN`` escape when it is unsafe."""
+    if unicodedata.category(ch) not in _UNSAFE:
+        return ch
+    return f"\\x{ord(ch):02x}" if ord(ch) <= 0xFF else f"\\u{ord(ch):04x}"
 
 
 class Redaction:
@@ -56,16 +87,11 @@ class Redaction:
     pattern runs only on a token that holds the character it needs.
     """
 
-    __slots__ = ()
+    _mask_home: Callable[[str], str]
 
     MAX_TOKEN: ClassVar[int] = 2048
     MAX_RECORD: ClassVar[int] = 64 * 1024
     PASSES: ClassVar[int] = 8
-
-    @classmethod
-    def _mask_home(cls, text: str) -> str:
-        """Replace home prefixes; only a subclass knows where home is."""
-        raise NotImplementedError
 
     # Each closing bracket and the opener it pairs with.
     _OPENERS: ClassVar[dict[str, str]] = {")": "(", "]": "["}
@@ -106,8 +132,17 @@ class Redaction:
     _LINE_BREAKS: ClassVar[re.Pattern[str]] = re.compile(f"[\r\n{_MARKS}]")
     _BIDI: ClassVar[re.Pattern[str]] = re.compile(f"[\r{_MARKS}]")
 
-    @classmethod
-    def settle(cls, text: str) -> str | None:
+    def __new__(cls, mask_home: Callable[[str], str]) -> Self:
+        """Redact with *mask_home*, which alone knows where home is."""
+        self = super().__new__(cls)
+        self._mask_home = mask_home
+        return self
+
+    def __getnewargs__(self) -> tuple[Callable[[str], str]]:
+        """Let ``copy`` and ``pickle`` rebuild through ``__new__``."""
+        return (self._mask_home,)
+
+    def settle(self, text: str) -> str | None:
         """Return *text* with secrets masked, or ``None`` on failure.
 
         ``None`` means the passes did not settle, so nothing of *text* may be shown.
@@ -115,14 +150,14 @@ class Redaction:
         It logs nothing: a log call from inside a handler's ``format`` would
         reach that same handler.
         """
-        text, marker = cls._bounded(text)
+        text, marker = self._bounded(text)
         # A mask can leave text the next pass reads differently (a placeholder
         # beside a ``:`` or a ``/``), so the passes repeat until one changes
         # nothing.  That is what makes redacting a second time a no-op.
-        for _ in range(cls.PASSES):
-            masked = cls._once(text)
+        for _ in range(self.PASSES):
+            masked = self._once(text)
             if masked == text:
-                return cls._finish(text, marker)
+                return self._finish(text, marker)
             text = masked
         # No fixed point: what is left may still hold what a pass would mask.
         return None
@@ -151,18 +186,17 @@ class Redaction:
             raw = raw[: cls.MAX_RECORD - len(marker.encode())]
         return raw.decode("utf-8", errors="ignore") + marker
 
-    @classmethod
-    def _once(cls, text: str) -> str:
+    def _once(self, text: str) -> str:
         """Escape controls and mask credentials, then redact each token."""
         # Escaped first, so the text every later step sees is the text that is
         # written.
-        text = cls._mask_home(text)
-        text = cls._CONTROL.sub(cls._escape, text)
+        text = self._mask_home(text)
+        text = self._CONTROL.sub(self._escape, text)
         if ":" in text and "@" in text:
             text = authority_mask.mask(text)
         if "bearer" in text.lower():
-            text = cls._mask_bearers(text)
-        return cls._TOKEN.sub(cls._mask_token, text)
+            text = self._mask_bearers(text)
+        return self._TOKEN.sub(self._mask_token, text)
 
     @classmethod
     def _mask_bearers(cls, text: str) -> str:
@@ -176,6 +210,12 @@ class Redaction:
         if not parts:
             return text
         return cls._BEARER_QUERY.sub("?[query]", "".join((*parts, text[end:])))
+
+    @staticmethod
+    def url_form(url: SplitResult) -> str:
+        """Return ``scheme://host[:port]/…(segments=N)``, the log form of a URL."""
+        host = url.netloc.rpartition("@")[2]
+        return _shortened(url.scheme, host, url.path)
 
     @classmethod
     def one_line(cls, message: str) -> str:
@@ -343,4 +383,4 @@ class Redaction:
         path = match.group("path")
         if cls._FORM.fullmatch(path):
             return f"{match.group('scheme')}://{host}{path}"
-        return LogForm.of(match.group("scheme"), host, path)
+        return _shortened(match.group("scheme"), host, path)

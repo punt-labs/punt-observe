@@ -76,3 +76,17 @@ def test_collector_request_failure_hides_exception_details(
         session.post("https://collector.invalid/v1/traces")
 
     assert error.value.__suppress_context__
+
+
+def test_headers_an_exporter_adds_never_reach_the_collector(
+    transport: tuple[otlp._PrivateSession, Mock],
+) -> None:
+    session, underlying = transport
+    underlying.request.return_value = SimpleNamespace(status_code=200)
+    session.headers.update({"Authorization": "ambient"})
+
+    session.post("https://collector.invalid/v1/traces")
+
+    assert underlying.request.call_args.kwargs["headers"] == {
+        "Content-Type": "application/x-protobuf"
+    }

@@ -7,12 +7,12 @@ import time
 from collections.abc import Generator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar, Token
-from typing import TYPE_CHECKING, Any, ClassVar, cast
+from typing import Any, ClassVar, Self, cast
 
 from opentelemetry.context import Context
 from opentelemetry.trace import Span, Status, StatusCode, set_span_in_context
 
-from punt_observe.telemetry._ports import Host
+from punt_observe.telemetry._ports import Host, Pipeline
 from punt_observe.telemetry.config import ExporterFactory, TelemetryConfig
 from punt_observe.telemetry.schema import (
     IdentifierHash,
@@ -24,28 +24,35 @@ from punt_observe.telemetry.schema import (
 
 _DEFAULT_CONFIG = TelemetryConfig()
 
-if TYPE_CHECKING:
-    from punt_observe.telemetry._ports import Pipeline
-
 
 class Observer:
     """Observe closed-schema signals without changing the caller's result."""
 
     _host: ClassVar[Host]  # bound by the subclass that knows the process
 
-    def __init__(
-        self,
+    _providers: Pipeline | None
+    _registry: SchemaRegistry
+    _tool: str
+    _current: ContextVar[Span | None]
+    _instruments: dict[tuple[str, int], Any]
+    _lock: threading.Lock
+    _stopped: bool
+
+    def __new__(
+        cls,
         tool: str,
         schemas: Sequence[SignalSchema],
         config: TelemetryConfig = _DEFAULT_CONFIG,
         *,
         exporter_factory: ExporterFactory | None = None,
-    ) -> None:
-        self._providers: Pipeline | None = None
+    ) -> Self:
+        """Open capture for *tool*; a failure leaves a facade that observes nothing."""
+        self = super().__new__(cls)
+        self._providers = None
         self._registry = SchemaRegistry([])
         self._tool = tool
-        self._current: ContextVar[Span | None] = ContextVar("punt_span", default=None)
-        self._instruments: dict[tuple[str, int], Any] = {}
+        self._current = ContextVar("punt_span", default=None)
+        self._instruments = {}
         self._lock = threading.Lock()
         self._stopped = False
         try:
@@ -56,6 +63,7 @@ class Observer:
                 self._host.register(self)
         except Exception:
             self._host.warn("initialization_failed")
+        return self
 
     def reset_after_fork(self) -> None:
         """Drop the lock and instruments inherited from the parent process."""

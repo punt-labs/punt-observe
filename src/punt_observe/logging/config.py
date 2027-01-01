@@ -17,6 +17,9 @@ from punt_observe.logging.handler import PrivateFileHandler, RedactingStreamHand
 
 logger = logging.getLogger(__name__)
 
+_FORMAT = "%(asctime)s [%(levelname)s] %(name)s: %(message)s"
+_DATE_FORMAT = "%Y-%m-%d %H:%M:%S"
+
 
 class Role(StrEnum):
     """Identify a process entry point's diagnostic role."""
@@ -47,19 +50,12 @@ def configure_logging(
         LoggingSetupError: Startup cannot establish private sink permissions.
     """
     role = Role(role)
-    path = PrivatePaths.root(tool) / "logs" / f"{tool}.log"
-    try:
-        PrivatePaths(path).secure()
-        failures = AtomicAppendLog(path).tighten_existing()
-        if failures:
-            raise OSError("cannot tighten existing diagnostic files")
-    except OSError as exc:
-        raise LoggingSetupError("cannot establish private diagnostic sink") from exc
+    path = _private_log(tool)
 
     startup_handlers: dict[str, logging.Handler] = {}
 
     def make_file_handler(path: Path) -> PrivateFileHandler:
-        handler = PrivateFileHandler(path)
+        handler = PrivateFileHandler(AtomicAppendLog(path))
         startup_handlers["file"] = handler
         return handler
 
@@ -90,8 +86,8 @@ def configure_logging(
             "formatters": {
                 "standard": {
                     "()": RedactingFormatter,
-                    "format": "%(asctime)s [%(levelname)s] %(name)s: %(message)s",
-                    "datefmt": "%Y-%m-%d %H:%M:%S",
+                    "format": _FORMAT,
+                    "datefmt": _DATE_FORMAT,
                 }
             },
             "handlers": handlers,
@@ -99,18 +95,37 @@ def configure_logging(
             "root": {"level": "DEBUG", "handlers": list(handlers)},
         }
     )
+    _install_last_resort()
+    _record_startup(role, startup_handlers)
+    return path
+
+
+def _private_log(tool: str) -> Path:
+    """Return the tool's log path once it and its rotations are private."""
+    path = PrivatePaths.root(tool) / "logs" / f"{tool}.log"
+    try:
+        PrivatePaths(path).secure()
+        if AtomicAppendLog(path).tighten_existing():
+            raise OSError("cannot tighten existing diagnostic files")
+    except OSError as exc:
+        raise LoggingSetupError("cannot establish private diagnostic sink") from exc
+    return path
+
+
+def _install_last_resort() -> None:
+    """Redact the records logging writes when no handler is configured."""
     fallback: logging.Handler = (
         RedactingStreamHandler(sys.stderr)
         if sys.stderr is not None
         else logging.NullHandler()
     )
     fallback.setLevel(logging.WARNING)
-    fallback.setFormatter(
-        RedactingFormatter(
-            "%(asctime)s [%(levelname)s] %(name)s: %(message)s", "%Y-%m-%d %H:%M:%S"
-        )
-    )
+    fallback.setFormatter(RedactingFormatter(_FORMAT, _DATE_FORMAT))
     logging.lastResort = fallback
+
+
+def _record_startup(role: Role, handlers: dict[str, logging.Handler]) -> None:
+    """Note the configuration in the file, and on stderr only if it wants INFO."""
     startup = logger.makeRecord(
         logger.name,
         logging.INFO,
@@ -120,8 +135,7 @@ def configure_logging(
         (role, os.getpid()),
         None,
     )
-    startup_handlers["file"].handle(startup)
-    stderr_handler = startup_handlers.get("stderr")
+    handlers["file"].handle(startup)
+    stderr_handler = handlers.get("stderr")
     if stderr_handler is not None and startup.levelno >= stderr_handler.level:
         stderr_handler.handle(startup)
-    return path

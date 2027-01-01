@@ -377,16 +377,6 @@ class Providers:
         return create(name, unit=unit)
 
     @property
-    def _reader(self) -> PeriodicExportingMetricReader:
-        """Collect this process's pending points."""
-        return self._own_metrics().reader
-
-    @property
-    def _metrics(self) -> MeterProvider:
-        """Provide this process's private meters."""
-        return self._own_metrics().provider
-
-    @property
     def _meter(self) -> Meter:
         """Create validated instruments."""
         return self._own_metrics().meter

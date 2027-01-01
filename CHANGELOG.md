@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+- **Breaking:** a private file can no longer be reached through a symlink below
+  your home or temporary directory (or `/`, for paths outside both), and `/tmp`
+  and `/var/tmp` are no longer exceptions. Outside `~/.punt-labs`, a directory
+  that other users can write to is refused instead of tightened.
+- Breaking for subclasses only: `LogRedactor` is now an object, not a class, so
+  it can no longer be subclassed or used as a type. Calls such as
+  `LogRedactor.settle(text)` are unchanged. `Telemetry` takes its arguments in
+  `__new__`, so a subclass that passes them to `super().__init__` now fails.
+- **Breaking:** the `punt_observe.logging.log_form` module is gone. Call
+  `LogRedactor.url_form(urlsplit(url))` for `LogForm.of(...)`.
+- **Breaking:** `PrivateFileHandler` takes an `AtomicAppendLog`, not a path, and
+  has no public `sink` attribute.
 - Keep a whole export batch when an integer passes signed 64 bits: metric totals
   that wide are exported as floating point. Integer attributes, including integer
   durations, and schema versions past the range are refused, so a refused

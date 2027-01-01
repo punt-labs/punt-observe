@@ -4,17 +4,17 @@
     "max_params": 0.0,
     "max_complexity": 0.0,
     "complexity_excess": 0.0,
-    "module_size": 3.0,
+    "module_size": 4.0,
     "init_violations": 0.0,
     "public_attr_violations": 0.0,
-    "future_annotations": 0.0
+    "future_annotations": 1.0
   },
   "src/punt_observe/_private_fs.py": {
     "encapsulation_ratio": 1.0,
     "max_params": 3.0,
     "max_complexity": 9.0,
-    "complexity_excess": 4.96,
-    "module_size": 121.0,
+    "complexity_excess": 4.8,
+    "module_size": 125.0,
     "init_violations": 0.0,
     "public_attr_violations": 0.0,
     "future_annotations": 1.0
@@ -34,10 +34,10 @@
     "max_params": 0.0,
     "max_complexity": 0.0,
     "complexity_excess": 0.0,
-    "module_size": 12.0,
+    "module_size": 13.0,
     "init_violations": 0.0,
     "public_attr_violations": 0.0,
-    "future_annotations": 0.0
+    "future_annotations": 1.0
   },
   "src/punt_observe/logging/append_log.py": {
     "encapsulation_ratio": 1.0,
@@ -51,10 +51,10 @@
   },
   "src/punt_observe/logging/authority_mask.py": {
     "encapsulation_ratio": 1.0,
-    "max_params": 4.0,
-    "max_complexity": 9.0,
-    "complexity_excess": 6.99,
-    "module_size": 143.0,
+    "max_params": 5.0,
+    "max_complexity": 8.0,
+    "complexity_excess": 4.86,
+    "module_size": 144.0,
     "init_violations": 0.0,
     "public_attr_violations": 0.0,
     "future_annotations": 1.0
@@ -62,9 +62,9 @@
   "src/punt_observe/logging/config.py": {
     "encapsulation_ratio": 1.0,
     "max_params": 5.0,
-    "max_complexity": 8.0,
-    "complexity_excess": 2.91,
-    "module_size": 103.0,
+    "max_complexity": 3.0,
+    "complexity_excess": 0.0,
+    "module_size": 107.0,
     "init_violations": 0.0,
     "public_attr_violations": 0.0,
     "future_annotations": 1.0
@@ -80,13 +80,13 @@
     "future_annotations": 1.0
   },
   "src/punt_observe/logging/handler.py": {
-    "encapsulation_ratio": 0.0,
-    "max_params": 3.0,
+    "encapsulation_ratio": 1.0,
+    "max_params": 2.0,
     "max_complexity": 4.0,
     "complexity_excess": 0.0,
-    "module_size": 44.0,
-    "init_violations": 1.0,
-    "public_attr_violations": 1.0,
+    "module_size": 41.0,
+    "init_violations": 0.0,
+    "public_attr_violations": 0.0,
     "future_annotations": 1.0
   },
   "src/punt_observe/logging/home_paths.py": {
@@ -94,37 +94,27 @@
     "max_params": 1.0,
     "max_complexity": 5.0,
     "complexity_excess": 0.0,
-    "module_size": 56.0,
+    "module_size": 52.0,
     "init_violations": 0.0,
     "public_attr_violations": 0.0,
     "future_annotations": 1.0
   },
   "src/punt_observe/logging/home_redactor.py": {
     "encapsulation_ratio": 1.0,
-    "max_params": 1.0,
-    "max_complexity": 1.0,
+    "max_params": 0.0,
+    "max_complexity": 0.0,
     "complexity_excess": 0.0,
-    "module_size": 11.0,
-    "init_violations": 0.0,
-    "public_attr_violations": 0.0,
-    "future_annotations": 1.0
-  },
-  "src/punt_observe/logging/log_form.py": {
-    "encapsulation_ratio": 1.0,
-    "max_params": 3.0,
-    "max_complexity": 3.0,
-    "complexity_excess": 0.0,
-    "module_size": 19.0,
+    "module_size": 6.0,
     "init_violations": 0.0,
     "public_attr_violations": 0.0,
     "future_annotations": 1.0
   },
   "src/punt_observe/logging/redactor.py": {
     "encapsulation_ratio": 1.0,
-    "max_params": 2.0,
+    "max_params": 3.0,
     "max_complexity": 8.0,
-    "complexity_excess": 2.11,
-    "module_size": 190.0,
+    "complexity_excess": 1.93,
+    "module_size": 207.0,
     "init_violations": 0.0,
     "public_attr_violations": 0.0,
     "future_annotations": 1.0
@@ -144,10 +134,10 @@
     "max_params": 0.0,
     "max_complexity": 0.0,
     "complexity_excess": 0.0,
-    "module_size": 36.0,
+    "module_size": 37.0,
     "init_violations": 0.0,
     "public_attr_violations": 0.0,
-    "future_annotations": 0.0
+    "future_annotations": 1.0
   },
   "src/punt_observe/telemetry/_diagnostics.py": {
     "encapsulation_ratio": 1.0,
@@ -184,10 +174,10 @@
     "max_params": 0.0,
     "max_complexity": 0.0,
     "complexity_excess": 0.0,
-    "module_size": 1.0,
+    "module_size": 2.0,
     "init_violations": 0.0,
     "public_attr_violations": 0.0,
-    "future_annotations": 0.0
+    "future_annotations": 1.0
   },
   "src/punt_observe/telemetry/_int64.py": {
     "encapsulation_ratio": 1.0,
@@ -224,8 +214,8 @@
     "max_params": 2.0,
     "max_complexity": 3.0,
     "complexity_excess": 0.0,
-    "module_size": 26.0,
-    "init_violations": 1.0,
+    "module_size": 33.0,
+    "init_violations": 0.0,
     "public_attr_violations": 0.0,
     "future_annotations": 1.0
   },
@@ -243,9 +233,9 @@
     "encapsulation_ratio": 1.0,
     "max_params": 5.0,
     "max_complexity": 8.0,
-    "complexity_excess": 2.99,
-    "module_size": 201.0,
-    "init_violations": 1.0,
+    "complexity_excess": 2.88,
+    "module_size": 208.0,
+    "init_violations": 0.0,
     "public_attr_violations": 0.0,
     "future_annotations": 1.0
   },
@@ -270,21 +260,21 @@
     "future_annotations": 1.0
   },
   "src/punt_observe/telemetry/otlp.py": {
-    "encapsulation_ratio": 0.667,
+    "encapsulation_ratio": 1.0,
     "max_params": 2.0,
     "max_complexity": 6.0,
     "complexity_excess": 1.0,
-    "module_size": 80.0,
-    "init_violations": 1.0,
-    "public_attr_violations": 1.0,
+    "module_size": 88.0,
+    "init_violations": 0.0,
+    "public_attr_violations": 0.0,
     "future_annotations": 1.0
   },
   "src/punt_observe/telemetry/providers.py": {
     "encapsulation_ratio": 1.0,
     "max_params": 4.0,
     "max_complexity": 10.0,
-    "complexity_excess": 2.14,
-    "module_size": 373.0,
+    "complexity_excess": 2.18,
+    "module_size": 367.0,
     "init_violations": 0.0,
     "public_attr_violations": 0.0,
     "future_annotations": 1.0
@@ -303,9 +293,9 @@
     "encapsulation_ratio": 1.0,
     "max_params": 3.0,
     "max_complexity": 6.0,
-    "complexity_excess": 2.59,
-    "module_size": 193.0,
-    "init_violations": 1.0,
+    "complexity_excess": 2.53,
+    "module_size": 198.0,
+    "init_violations": 0.0,
     "public_attr_violations": 0.0,
     "future_annotations": 1.0
   },

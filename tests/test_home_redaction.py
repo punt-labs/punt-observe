@@ -24,7 +24,7 @@ _PASSWD_HOME = home_paths._passwd_home
 @pytest.mark.parametrize("custom_formatter", [False, True])
 def test_handler_keeps_fields_after_url(tmp_path: Path, custom_formatter: bool) -> None:
     path = tmp_path / "logs" / "test.log"
-    handler = PrivateFileHandler(path)
+    handler = PrivateFileHandler(AtomicAppendLog(path))
     formatter = logging.Formatter if custom_formatter else RedactingFormatter
     handler.setFormatter(formatter("%(message)s"))
     record = logging.LogRecord(
@@ -129,7 +129,7 @@ def test_bare_home_before_controls_through_durable_sinks(
         f"INFO Wrote {expected_path}{formatted_separator}next"
     )
     log = tmp_path / "logs" / "formatted.log"
-    handler = PrivateFileHandler(log)
+    handler = PrivateFileHandler(AtomicAppendLog(log))
     handler.setFormatter(formatter)
     try:
         handler.handle(record)

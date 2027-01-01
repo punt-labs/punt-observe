@@ -57,6 +57,9 @@ _PORTLIKE: Final[re.Pattern[str]] = re.compile(r"[^:@]+:\d{1,5}")
 _DIGITS_AT: Final[re.Pattern[str]] = re.compile(r"\d+@")
 _EOL: Final[int] = -1
 _STOPPED: Final[int] = -2
+# What follows "[userinfo]" for each way of ending that is masked at once: a
+# closed authority keeps its "@"; one cut off by the line's end has none.
+_CLOSER: Final[dict[str, str]] = {"": "@", "userinfo": ""}
 
 # A plain host name or bracketed IP literal, optionally with a numeric port:
 # what an authority holds when it has no userinfo.
@@ -97,6 +100,7 @@ _ATOM: Final[re.Pattern[str]] = re.compile(
     rf"(?:(?!{_WS_ESC})\\(?:x[0-9a-f]{{2}}|u[0-9a-f]{{4}})|[^\s/\\?#])*"
 )
 _GAP: Final[re.Pattern[str]] = re.compile(rf"{_BLANK}+")
+_LEAD: Final[re.Pattern[str]] = re.compile(_SP)  # matches even when empty
 _WHITESPACE: Final[re.Pattern[str]] = re.compile(rf"(?:\s|{_WS_ESC})+")
 # "/", "?" and "#" end an authority, and so does a backslash that does not
 # begin an escape sequence.
@@ -138,8 +142,8 @@ def _mask_line(line: str, cont: tuple[int, int]) -> tuple[str, str, tuple[int, i
         span = (opener.end(), end)
         if end and ends not in {"host", "port"}:
             scheme = _WHITESPACE.sub("", opener.group("scheme"))
-            at = "" if ends else "@"
-            parts.append(line[kept : opener.start()] + f"{scheme}://[userinfo]{at}")
+            masked_as = f"{scheme}://[userinfo]{_CLOSER[ends]}"
+            parts.append(line[kept : opener.start()] + masked_as)
             kept = search = end
         else:
             search = opener.end()
@@ -156,8 +160,7 @@ def _continuation(line: str, open_as: str) -> tuple[int, int]:
     only if what precedes that ``@`` is userinfo (or the line before it
     already was), so an email address after a host-only URL is left alone.
     """
-    lead = _GAP.match(line)
-    start = lead.end() if lead else 0
+    start = next(_LEAD.finditer(line)).end()
     text = _atom_at(line, start).group()
     if "@" not in text:
         return 0, 0
@@ -202,10 +205,8 @@ def _scan(line: str, start: int) -> tuple[int, str]:
         atom = _atom_at(line, pos)
         text = atom.group()
         if "@" in text:
-            found, ends = _after_at(text, line, pos, shaped=shaped)
-            if not found:
-                return best, ""
-            best, shaped = found, True
+            best, ends = _after_at(text, line, pos, best, shaped=shaped)
+            shaped = True
             if ends:
                 return best, ""
         else:
@@ -230,8 +231,12 @@ def _resume(line: str, end: int, text: str, *, shaped: bool) -> int:
     return _STOPPED
 
 
-def _after_at(text: str, line: str, pos: int, *, shaped: bool) -> tuple[int, bool]:
-    """Return the offset after the last ``@`` of *text* (0 if it is an address).
+def _after_at(
+    text: str, line: str, pos: int, best: int, *, shaped: bool
+) -> tuple[int, bool]:
+    """Return where the span ends after the last ``@`` of *text*.
+
+    An address leaves the span at *best*.
 
     The second value is true when the authority ends there.  A part after the
     ``@`` that is not a host is still userinfo (``u@x: pw@host``).
@@ -240,7 +245,7 @@ def _after_at(text: str, line: str, pos: int, *, shaped: bool) -> tuple[int, boo
     tail = text[at + 1 :]
     ends = not tail or bool(HOST.fullmatch(tail))
     if ends and not shaped and _is_email(text, at, line, pos):
-        return 0, True
+        return best, True
     return pos + at + 1, ends
 
 
