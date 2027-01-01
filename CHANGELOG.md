@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.2.0] - 2027-01-01
+
 - **Breaking:** a private file can no longer be reached through a symlink below
   your home or temporary directory (or `/`, for paths outside both), and `/tmp`
   and `/var/tmp` are no longer exceptions. Outside `~/.punt-labs`, a directory
